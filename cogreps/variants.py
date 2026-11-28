@@ -14,12 +14,20 @@ Naming: pfc = the recurrent network; bg = a hidden layer in the readout (64 unit
 config or `model` argument sets readout_hidden; variants without one set readout_hidden=None);
 obs = the bg layer also gets the current observation; nextobs = the RNN is trained to
 predict the next observation; e2e = RL gradients reach the RNN (end to end); bp = Blanco-Pozo
-et al. (2024) sizes and learning rates; win30 = the RNN sees only the last 30 steps. Without e2e
+et al. (2024) sizes and learning rates. Every RNN sees only its last 30 inputs at each step
+(ModelConfig n_back = 30, as in the paper's code) and predicts through an extra RNN step that
+gets the action just taken (predict_via = "core"), unless a variant or config sets otherwise:
+_bp sets n_back = None (the RNN runs through the whole episode) and _bp_win30 n_back = 30. Without e2e
 (or with "readout"), RL trains only the readout, so an RNN with no prediction loss gets no
 training at all and keeps its random initial weights.
 """
 
+import copy
+import inspect
+from dataclasses import MISSING, fields
+
 from .agents import RNNAgent
+from .models import ModelConfig
 
 # Reinforcement-learning terms shared by every variant. Wang et al. 2018 used critic = 0.05;
 # 0.5 learned the 2AFC reversal task much faster in our tests.
@@ -95,27 +103,28 @@ VARIANTS = {
     ## Blanco-Pozo et al. (2024) settings: 16 GRU units, 10 ReLU units, inputs of the
     # observation and previous action only (no previous reward), and separate PFC and BG
     # learning rates (0.01 and 0.05)
+    # The RNN runs through the whole episode (n_back = None), carrying its state
     "pfc_nextobs_bg_obs_rl_bp": dict(
         model=dict(hidden_size=16, readout_hidden=10, readout_obs=True, detach_readout=True,
-                   predict=("obs",)),
+                   predict=("obs",), n_back=None),
         weights={**RL, "obs": 1.0},
         inputs=("obs", "prev_action"),
         lr=dict(lr=0.01, lr_bg=0.05),
     ),
 
-    # The same, with the RNN seeing only the last 30 steps at each step (paper: n_back = 30)
+    # The same, with the RNN seeing only the last 30 steps at each step (paper's code: n_back = 30)
     "pfc_nextobs_bg_obs_rl_bp_win30": dict(
         model=dict(hidden_size=16, readout_hidden=10, readout_obs=True, detach_readout=True,
-                   predict=("obs",), window=30),
+                   predict=("obs",), n_back=30),
         weights={**RL, "obs": 1.0},
         inputs=("obs", "prev_action"),
         lr=dict(lr=0.01, lr_bg=0.05),
     ),
 
     ## Control: no recurrence. A feedforward network given the current stimulus and an
-    # explicit window of the last n_back trials (set n_back when making the agent)
+    # explicit window of the last history_trials trials (set history_trials when making the agent)
     "ff_history": dict(
-        model=dict(core="none"),
+        model=dict(core="none", n_back=None),
         weights=RL,
         inputs=("obs", "history"),
     ),
@@ -143,7 +152,7 @@ def make_agent(variant, env, model=None, weights=None, **kwargs):
 
     `model` and `weights` dicts update the variant's own settings, e.g.
     make_agent("pfc_rl", env, model={"hidden_size": 32}, seed=0)
-    Other keyword arguments (inputs, n_back, gamma, lr, lr_bg, seed) go straight to RNNAgent.
+    Other keyword arguments (inputs, history_trials, gamma, lr, lr_bg, seed) go straight to RNNAgent.
     A variant's own learning rates (its "lr" entry) take precedence over lr and lr_bg passed
     here, so a training script's default learning rate doesn't overwrite them; pass
     own_lr=False to use the rates given here instead.
@@ -157,3 +166,44 @@ def make_agent(variant, env, model=None, weights=None, **kwargs):
                     model={**spec["model"], **(model or {})},
                     weights={**spec["weights"], **(weights or {})},
                     **kwargs)
+
+
+# ---------------------------------------------------------------------- settings in full
+
+# Every ModelConfig setting with a default (all but the sizes, which come from the task)
+MODEL_DEFAULTS = {f.name: f.default for f in fields(ModelConfig) if f.default is not MISSING}
+
+# Every RNNAgent setting with a default (all but env, model, weights and seed). Runs from before
+# a setting existed behaved as its default does (e.g. clip_grad 1.0, obs_loss cross-entropy).
+AGENT_DEFAULTS = {name: p.default for name, p in inspect.signature(RNNAgent).parameters.items()
+                  if p.default is not inspect.Parameter.empty and name != "seed"}
+
+# What runs trained before n_back and predict_via existed (before 27/11/26) did: the RNN ran
+# through the whole episode, and the action reached the prediction heads at the readout
+LEGACY_MODEL = {"n_back": None, "predict_via": "readout"}
+
+
+def renamed(model=None, agent=None):
+    """Old setting names in model/agent dicts translated to the current ones (in place):
+    model "window" -> "n_back", agent "n_back" (trials in the "history" input) -> "history_trials"."""
+    if model and "window" in model:
+        model["n_back"] = model.pop("window")
+    if agent and "n_back" in agent:
+        agent["history_trials"] = agent.pop("n_back")
+
+
+def full_settings(settings, saved=False):
+    """A variant's resolved settings ({"model", "agent", "loss_weights"}) with every model and
+    agent default filled in and old names translated, so that two sets of settings can be compared.
+    saved=True: settings read from a results folder, which, if they predate predict_via, are
+    completed with what those runs actually did (LEGACY_MODEL), not with today's defaults."""
+    settings = copy.deepcopy(settings)
+    model, agent = settings["model"], settings["agent"]
+    renamed(model, agent)
+    if saved and "predict_via" not in model:
+        model.update({**LEGACY_MODEL, **{k: v for k, v in model.items() if k in LEGACY_MODEL}})
+    settings["model"] = {**MODEL_DEFAULTS, **model}
+    settings["model"]["predict"] = list(settings["model"]["predict"])
+    settings["agent"] = agent = {**AGENT_DEFAULTS, **agent}
+    agent["inputs"] = list(agent["inputs"])
+    return settings

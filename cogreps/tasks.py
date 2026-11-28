@@ -15,27 +15,49 @@ class TwoAFC(gym.Env):
                     The reward for that choice is returned on this same step.
         2. OUTCOME: an outcome marker is shown; any action ends the trial.
 
-    Reward information reaches the agent through a previous-reward input (added by a wrapper),
-    not through the observation. Observations are integers; the wrapper converts them to one-hot.
+    By default reward information reaches the agent only through a previous-reward input (added
+    by the agent), not through the observation: the outcome marker is the same either way. With
+    reward_obs=True the outcome is observed instead, as REWARD or NO-REWARD (like the two-step
+    task's outcome observations), so predicting the next observation means predicting reward.
+    Observations are integers; agents convert them to one-hot.
+
+    By default an episode is a whole session of n_trials trials, and it ends (terminated) after
+    the last one. With continuous=True an episode is instead a chunk of a longer session: its end
+    is reported as truncated (the task would go on), and reset(options={"continue": True})
+    carries on the same session (rule, stimulus ratio and trial count) for the next episode.
     """
 
-    def __init__(self, n_trials=100, rule=None, p_reversal=0.0, p_reward=1.0, p_stim1=0.5):
+    def __init__(self, n_trials=100, rule=None, p_reversal=0.0, p_reward=1.0, p_stim1=0.5,
+                 continuous=False, p_reward_wrong=0.0, block_len=None, reward_obs=False):
         """
         Args:
             n_trials (int): Number of trials per episode (one episode = one session).
             rule (int or None): Starting rule (0 or 1). None samples a random rule each episode,
                 which meta-learning needs so the network can't just memorise one mapping.
             p_reversal (float): Probability that the rule reverses at the end of each trial.
-            p_reward (float): Probability that a correct choice is rewarded (incorrect choices
-                are never rewarded). Below 1, an omission is ambiguous: bad luck or a reversal.
+            p_reward (float): Probability that a correct choice is rewarded. Below 1, an
+                omission is ambiguous: bad luck or a reversal.
             p_stim1 (float or tuple): Probability that STIM1 is shown on a trial (STIM2 otherwise).
                 A (low, high) tuple samples a new value uniformly at the start of each episode.
+            continuous (bool): Episodes are chunks of a continuing session (see above).
+            p_reward_wrong (float): Probability that an incorrect choice is rewarded (default
+                never; 1 - p_reward makes the two choices mirror each other, like the good and
+                bad ports of the two-step task).
+            block_len (tuple or None): (low, high) - the rule reverses after a number of trials
+                drawn uniformly from low to high inclusive, as in the two-step task. Used
+                instead of p_reversal.
+            reward_obs (bool): Observe the outcome as REWARD or NO-REWARD (see above).
         """
         super().__init__()
 
         # Labels for actions and observations (index = integer value used by the spaces)
+        if block_len is not None and p_reversal > 0:
+            raise ValueError("use either block_len or p_reversal, not both")
         self.ACTIONS = ["LEFT", "RIGHT"]
-        self.OBSERVATIONS = ["STIM1", "STIM2", "OUTCOME"]
+        self.OUTCOME_OBS = ["REWARD", "NO-REWARD"] if reward_obs else ["OUTCOME"]
+        self.OBSERVATIONS = ["STIM1", "STIM2", *self.OUTCOME_OBS]
+        # Observations on which the agent's action is ignored (agents read this)
+        self.ACTION_IGNORED_OBS = list(self.OUTCOME_OBS)
 
         # Each rule maps a stimulus to its rewarded action. Rule 1 is the reversal of rule 0.
         self.RULES = {
@@ -53,18 +75,35 @@ class TwoAFC(gym.Env):
         self.p_reversal = p_reversal
         self.p_reward = p_reward
         self.p_stim1_setting = p_stim1
+        self.continuous = continuous
+        self.p_reward_wrong = p_reward_wrong
+        self.block_len = block_len
+        self.reward_obs = reward_obs
 
     #---------------------- gym.Env interface --------------------------------------
     def reset(self, seed=None, options=None):
-        """Start a new episode (session): sample its rule and stimulus ratio, then the first trial."""
+        """Start a new episode (session): sample its rule and stimulus ratio, then the first trial.
+
+        With options={"continue": True}, start a new episode of the current session instead: the
+        next trial begins and only the episode's trial count restarts (the seed is ignored).
+        """
+        if options and options.get("continue"):
+            if not hasattr(self, "rule"):
+                raise RuntimeError("no session to continue: call reset() without options first")
+            self.episode_trials = 0
+            self._new_trial()
+            return self.observation, self._info()
+
         super().reset(seed=seed)  # seeds self.np_random
         self.trial = 0
+        self.episode_trials = 0
 
         # Starting rule: fixed, or random per episode
         if self.initial_rule is None:
             self.rule = int(self.np_random.integers(2))
         else:
             self.rule = self.initial_rule
+        self._new_block_length()
 
         # Stimulus ratio: fixed, or sampled per episode from a (low, high) range
         if isinstance(self.p_stim1_setting, tuple):
@@ -79,29 +118,42 @@ class TwoAFC(gym.Env):
         """Apply one action. Returns (observation, reward, terminated, truncated, info)."""
         action = self.ACTIONS[action]  # integer -> "LEFT" / "RIGHT"
         reward = 0.0
-        terminated = False
+        ended = False
 
         if self.phase == "STIM":
             # STIM step: score the choice against the stimulus shown; reward is returned now
             self.choice = action
-            self.rewarded = action == self.correct_action and self.np_random.random() < self.p_reward
+            # (no random draw for a wrong choice that can't be rewarded, as before p_reward_wrong
+            # existed, so earlier seeds give the same sessions)
+            if action == self.correct_action:
+                self.rewarded = bool(self.np_random.random() < self.p_reward)
+            else:
+                self.rewarded = self.p_reward_wrong > 0 and bool(self.np_random.random() < self.p_reward_wrong)
             reward = float(self.rewarded)
             self.phase = "OUTCOME"  # so the observation returned below is the outcome marker
 
         else:
             # OUTCOME step: the action is ignored and the trial ends
             self.trial += 1
+            self.episode_trials += 1
 
-            # Possible uncued reversal between trials
-            if self.np_random.random() < self.p_reversal:
+            # Possible uncued reversal between trials: after a drawn block length, or by chance
+            if self.block_len is not None:
+                self.trials_left_in_block -= 1
+                if self.trials_left_in_block <= 0:
+                    self.reverse()
+                    self._new_block_length()
+            elif self.np_random.random() < self.p_reversal:
                 self.reverse()
 
             # End the episode after n_trials, otherwise start the next trial
-            terminated = self.trial >= self.n_trials
-            if not terminated:
+            ended = self.episode_trials >= self.n_trials
+            if not ended:
                 self._new_trial()
 
-        return self.observation, reward, terminated, False, self._info()
+        # A session's end is terminated; a chunk of a continuing session is truncated
+        terminated, truncated = (False, ended) if self.continuous else (ended, False)
+        return self.observation, reward, terminated, truncated, self._info()
 
     # ----------------------- task logic -------------------------------------------    
 
@@ -111,6 +163,11 @@ class TwoAFC(gym.Env):
         self.stimulus = "STIM1" if self.np_random.random() < self.p_stim1 else "STIM2"
         self.choice = None
         self.rewarded = None
+
+    def _new_block_length(self):
+        """With block_len: draw how many trials the current rule lasts."""
+        if self.block_len is not None:
+            self.trials_left_in_block = int(self.np_random.integers(self.block_len[0], self.block_len[1] + 1))
 
     def reverse(self):
         """Swap to the other rule (can also be called from outside for scheduled reversals)."""
@@ -134,7 +191,12 @@ class TwoAFC(gym.Env):
     @property
     def observation(self):
         # The stimulus during STIM, the outcome marker during OUTCOME (as an integer)
-        label = self.stimulus if self.phase == "STIM" else "OUTCOME"
+        if self.phase == "STIM":
+            label = self.stimulus
+        elif self.reward_obs:
+            label = "REWARD" if self.rewarded else "NO-REWARD"
+        else:
+            label = "OUTCOME"
         return self.OBSERVATIONS.index(label)
 
     def _info(self):
