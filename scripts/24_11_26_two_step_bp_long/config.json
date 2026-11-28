@@ -1,0 +1,77 @@
+{
+  "out": "results/24_11_26_two_step_bp_long",
+
+  "task": {
+    "name": "two_step",
+    "n_steps": 600,
+    "n_trials": 100,
+    "transition_rule": 0,
+    "p_common": 0.8,
+    "p_good": 0.8,
+    "p_bad": 0.2,
+    "block_len": [20, 39],
+    "p_reversal": 0.0,
+    "p_neutral": 0.0
+  },
+
+  "model": {
+    "core": "gru",
+    "hidden_size": 64,
+    "readout_hidden": 16,
+    "n_back": null,
+    "predict_via": "readout"
+  },
+
+  "agent": {
+    "inputs": ["obs", "prev_action"],
+    "gamma": 0.9,
+    "lr": 0.01,
+    "lr_bg": 0.05,
+    "bootstrap": true
+  },
+
+  "loss_weights": {
+    "actor": 1.0,
+    "critic": 2.0,
+    "entropy": 0.05
+  },
+
+  "training": {
+    "n_updates": 10000,
+    "batch_size": 1,
+    "continuous": true,
+    "checkpoint_every": 250,
+    "save_checkpoints": true,
+    "seeds": 30,
+    "workers": null,
+    "learned_level": 0.55
+  },
+
+  "evaluation": {
+    "n_episodes": 20,
+    "n_steps": 1500,
+    "seed": 10000,
+    "checkpoint_episodes": 10
+  },
+
+  "variants": [
+    "pfc_rl",
+    "pfc_readout_rl",
+    "pfc_nextobs_bg_obs_rl",
+    "pfc_nextobs_bg_rl",
+    "pfc_nextobs_bg_obs_e2e_rl",
+    "pfc_bg_obs_rl",
+    "pfc_bg_obs_e2e_rl",
+    "pfc_nextobs_rl",
+    "pfc_nextobs_bg_obs_rl_bp",
+    "pfc_nextobs_bg_obs_rl_bp_win30"
+  ],
+
+  "overrides": {},
+
+  "baselines": {
+    "inference": {"class": "TwoStepInference", "beta": 20.0},
+    "model_based": {"class": "TwoStepModelBased", "alpha": 0.7, "beta": 20.0},
+    "model_free": {"class": "TwoStepModelFree", "alpha": 0.8, "beta": 20.0, "lam": 1.0}
+  }
+}
