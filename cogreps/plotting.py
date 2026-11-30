@@ -10,7 +10,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from .variants import full_settings
+from .variants import display_name, full_settings
 
 STYLE_PATH = Path(__file__).parent / "cogreps.mplstyle"
 
@@ -174,7 +174,7 @@ def plot_learning_outcomes(outcomes, level, path, order=sorted):
         d = outcomes[outcomes.agent == a]
         label = f"n={len(d)}" + (f"\n{int(d.diverged.sum())} diverged" if d.diverged.any() else "")
         ax.text(x, 1.02, label, ha="center", va="bottom", fontsize=10)
-    ax.set_xticks(range(len(agents)), agents, rotation=50, ha="right", fontsize=11)
+    ax.set_xticks(range(len(agents)), [display_name(a) for a in agents], rotation=50, ha="right", fontsize=11)
     ax.set(ylim=(0, 1.15), ylabel="Share of seeds")
     ax.set_title(f"Learning outcome (test reward per trial vs learned level {level})", fontsize=14)
     ax.legend(loc="center left", bbox_to_anchor=(1.01, 0.5), fontsize=12)

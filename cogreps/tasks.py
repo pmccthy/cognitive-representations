@@ -4,6 +4,7 @@ Author: patrick.mccarthy@dpag.ox.ac.uk
 """
 
 import gymnasium as gym
+import numpy as np
 
 phases = {"STIM": 0, "OUTCOME": 1}
 
@@ -211,6 +212,95 @@ class TwoAFC(gym.Env):
             "rewarded": self.rewarded,
             "trial": self.trial,
         }
+
+class TwoArmedBandit(TwoAFC):
+    """Two-armed bandit with dependent arms, as in Wang et al. (2016), "Learning to reinforcement
+    learn": LEFT pays out with probability p_left and RIGHT with 1 - p_left, so one draw sets
+    both arms, and a good outcome on one arm is evidence about the other.
+
+    Built on the TwoAFC with a single cue, so the agents, training and analysis code work as
+    they are. Each trial has two timesteps:
+        1. GO:      the trial-start cue (the same on every trial); the agent chooses LEFT or
+                    RIGHT, and the reward is returned on this step.
+        2. Outcome: REWARD or NO-REWARD is shown (or one OUTCOME marker if reward_obs=False, when
+                    reward reaches the agent only through a previous-reward input); any action
+                    ends the trial.
+    The "rule" of the TwoAFC becomes which arm is better (0: LEFT, 1: RIGHT), and a "correct"
+    choice is a choice of the better arm.
+
+    By default each episode is a new bandit (as in Wang et al.: a new p_left per episode, fixed
+    for its n_trials trials). Optionally the arms can also swap within a session (p_left ->
+    1 - p_left), after blocks of block_len trials or with probability p_reversal per trial,
+    which makes it a probabilistic reversal task like those used with mice.
+    """
+
+    def __init__(self, n_trials=100, p_left="uniform", continuous=False, p_reversal=0.0,
+                 block_len=None, reward_obs=True):
+        """
+        Args:
+            n_trials (int): Number of trials per episode.
+            p_left (str, float or list): Probability that LEFT pays out (RIGHT: 1 - p_left),
+                drawn at the start of each session: "uniform" draws it from U(0, 1) (Wang et
+                al.'s uniform task); a list draws one of its values at random, e.g. [0.1, 0.9]
+                (easy), [0.25, 0.75] (medium), [0.4, 0.6] (hard); a number fixes it.
+            continuous (bool): Episodes are chunks of one continuing session (see TwoAFC); the
+                arms are then drawn only at the start of the session.
+            p_reversal, block_len: Swaps of the arms within a session (see TwoAFC); none by
+                default.
+            reward_obs (bool): Observe the outcome as REWARD or NO-REWARD (see TwoAFC).
+        """
+        super().__init__(n_trials=n_trials, rule=None, p_reversal=p_reversal, p_reward=0.5,
+                         p_stim1=1.0, continuous=continuous, p_reward_wrong=0.5,
+                         block_len=block_len, reward_obs=reward_obs)
+        if isinstance(p_left, str) and p_left != "uniform":
+            raise ValueError(f'p_left must be "uniform", a probability or a list of them, not {p_left!r}')
+        values = [] if isinstance(p_left, str) else np.atleast_1d(p_left)
+        if any(not 0.0 <= v <= 1.0 for v in values):
+            raise ValueError(f"p_left values must be between 0 and 1, got {p_left}")
+        self.p_left_setting = p_left
+
+        # One cue instead of two stimuli; the "rule" is which arm is better
+        self.OBSERVATIONS = ["GO", *self.OUTCOME_OBS]
+        self.observation_space = gym.spaces.Discrete(len(self.OBSERVATIONS))
+        self.RULES = {0: {"GO": "LEFT"}, 1: {"GO": "RIGHT"}}
+
+    def reset(self, seed=None, options=None):
+        """Start a new session with newly drawn arms (or, with options={"continue": True}, a
+        new episode of the current session, keeping its arms)."""
+        if options and options.get("continue"):
+            return super().reset(seed=seed, options=options)
+        super().reset(seed=seed)
+        setting = self.p_left_setting
+        if isinstance(setting, str):
+            p_left = float(self.np_random.uniform())
+        elif np.ndim(setting):
+            p_left = float(self.np_random.choice(np.asarray(setting, float)))
+        else:
+            p_left = float(setting)
+        self.set_arms(p_left)
+        return self.observation, self._info()
+
+    def set_arms(self, p_left):
+        """Set the arms' reward probabilities: LEFT p_left, RIGHT 1 - p_left (can be called from
+        outside, like reverse(), which swaps them)."""
+        self.rule = 0 if p_left >= 0.5 else 1
+        self.p_reward = max(p_left, 1.0 - p_left)  # the better arm (the "correct" choice)
+        self.p_reward_wrong = 1.0 - self.p_reward
+
+    @property
+    def p_left(self):
+        return self.p_reward if self.rule == 0 else self.p_reward_wrong
+
+    def _new_trial(self):
+        """Begin a trial: show the GO cue (no random draw) and clear the previous outcome."""
+        self.phase = "STIM"
+        self.stimulus = "GO"
+        self.choice = None
+        self.rewarded = None
+
+    def _info(self):
+        return {**super()._info(), "p_left": self.p_left}
+
 
 class TwoStepTask(gym.Env):
     """Two-step task (Blanco-Pozo et al. 2024), following the authors' network-model version.

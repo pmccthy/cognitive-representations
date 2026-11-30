@@ -18,7 +18,7 @@ Any task:
 import numpy as np
 import pandas as pd
 
-from .tasks import TwoAFC, TwoStepTask
+from .tasks import TwoAFC, TwoArmedBandit, TwoStepTask
 from .training import run_episode
 
 # Names used in older results, and what they're called now
@@ -207,6 +207,43 @@ def evaluate_2afc(agent, task, n_episodes=20, n_trials=500, seed=10_000):
     measures = {"test_reward": float(trials.reward.mean()),
                 "test_correct": float(trials.correct.mean()),
                 "test_inference": float(np.mean(inferred)) if inferred else np.nan}
+    return measures, trials
+
+
+# ---------------------------------------------------------------------- two-armed bandit
+
+def evaluate_bandit(agent, task, n_episodes=300, n_trials=100, seed=10_000):
+    """Run the agent as it is (RNN weights frozen) on test sessions of the TwoArmedBandit.
+
+    `agent` is an agent, or a function that builds one for the test environment. `task` holds
+    the TwoArmedBandit arguments; each test session is a new bandit of n_trials trials.
+    Returns a dict of measures and a table of every test trial (one row per choice):
+        test_reward       rewards per trial (random choices: 0.5)
+        test_correct      fraction of choices of the better arm
+        test_correct_late the same over the second half of each session (after exploring)
+        test_regret       cumulative regret per session, as in Wang et al. (2016): the summed
+                          difference between the better arm's reward probability and the
+                          chosen arm's
+    """
+    env = TwoArmedBandit(**{**task, "n_trials": n_trials, "continuous": False})
+    if callable(agent):
+        agent = agent(env)
+    sessions = []
+    for episode in range(n_episodes):
+        steps = run_episode(agent, env, seed=seed + episode)
+        trials = steps[steps.phase == "STIM"].reset_index(drop=True)
+        trials = trials[["trial", "rule", "p_left", "action", "correct_action", "reward"]].copy()
+        trials["correct"] = trials.action == trials.correct_action
+        p_chosen = np.where(trials.action == "LEFT", trials.p_left, 1 - trials.p_left)
+        trials["regret"] = np.maximum(trials.p_left, 1 - trials.p_left) - p_chosen
+        trials["episode"] = episode
+        sessions.append(trials)
+    trials = pd.concat(sessions, ignore_index=True)
+    late = trials.trial >= n_trials // 2
+    measures = {"test_reward": float(trials.reward.mean()),
+                "test_correct": float(trials.correct.mean()),
+                "test_correct_late": float(trials.correct[late].mean()),
+                "test_regret": float(trials.groupby("episode").regret.sum().mean())}
     return measures, trials
 
 

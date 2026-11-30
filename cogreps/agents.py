@@ -143,6 +143,50 @@ class TwoAFCInference(Agent):
         return {"belief": self.belief}
 
 
+class BanditBayes(Agent):
+    """Bayesian agent for the dependent two-armed bandit (TwoArmedBandit): LEFT pays p, RIGHT
+    1 - p, with p unknown and uniform a priori.
+
+    A LEFT reward or a RIGHT omission is evidence that p is high, and the reverse that it is
+    low, so the posterior over p is Beta(1 + evidence for LEFT, 1 + evidence for RIGHT).
+    policy="greedy" chooses the arm with the higher posterior mean (the arm with more evidence;
+    ties at random); "thompson" draws p from the posterior and chooses the arm it favours (the
+    Thompson sampling baseline of Wang et al. 2016). With forget > 0, old evidence decays by
+    that fraction each trial, for tasks whose arms swap within a session. Reset each episode.
+    """
+
+    def __init__(self, env, policy="greedy", forget=0.0, seed=None):
+        if policy not in ("greedy", "thompson"):
+            raise ValueError(f'policy must be "greedy" or "thompson", not {policy!r}')
+        self.obs_labels = env.OBSERVATIONS
+        self.action_labels = env.ACTIONS
+        self.ignored = getattr(env, "ACTION_IGNORED_OBS", ["OUTCOME"])
+        self.policy, self.forget = policy, forget
+        self.rng = np.random.default_rng(seed)
+
+    def reset(self):
+        self.evidence = np.zeros(2)  # [for LEFT being the better arm, for RIGHT]
+
+    def act(self, obs):
+        if self.obs_labels[obs] in self.ignored:
+            return 0  # action is ignored on outcome steps
+        if self.policy == "thompson":
+            p_left = self.rng.beta(1 + self.evidence[0], 1 + self.evidence[1])
+            return self.action_labels.index("LEFT" if p_left > 0.5 else "RIGHT")
+        best = np.flatnonzero(self.evidence == self.evidence.max())
+        return self.action_labels.index(("LEFT", "RIGHT")[int(self.rng.choice(best))])
+
+    def observe(self, obs, action, reward, next_obs, done):
+        if self.obs_labels[obs] in self.ignored:
+            return
+        self.evidence *= 1 - self.forget
+        left = self.action_labels[action] == "LEFT"
+        self.evidence[0 if left == (reward > 0) else 1] += 1
+
+    def record(self):
+        return {"p_left_posterior_mean": (1 + self.evidence[0]) / (2 + self.evidence.sum())}
+
+
 # ---------------------------------------------------------------------- two-step task agents
 #
 # Baselines for the two-step task: the model-free, model-based and Bayesian inference strategies

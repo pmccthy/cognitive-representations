@@ -207,3 +207,51 @@ def full_settings(settings, saved=False):
     settings["agent"] = agent = {**AGENT_DEFAULTS, **agent}
     agent["inputs"] = list(agent["inputs"])
     return settings
+
+
+# ---------------------------------------------------------------------- names for figures
+#
+# Readable labels, relative to two reference models:
+#   PFC     Wang et al.-style meta-RL with self-supervised prediction: an RNN trained end to end
+#           by RL (linear policy/value readout) and to predict the next observation
+#   PFC-BG  Blanco-Pozo et al.-style: the RNN trained only to predict the next observation, and a
+#           ReLU "BG" layer, given the RNN state and the observation, trained by RL alone
+# Modifiers say what differs: "no obs pred" (no prediction loss), "e2e RL" (RL gradients reach
+# the RNN, for PFC-BG), "no e2e RL" (they don't, for PFC), "no BG obs" (the BG layer isn't given
+# the observation).
+
+VARIANT_LABELS = {
+    "pfc_nextobs_rl": "PFC",
+    "pfc_rl": "PFC (no obs pred)",
+    "pfc_nextobs_readout_rl": "PFC (no e2e RL)",
+    "pfc_readout_rl": "PFC (no e2e RL, no obs pred)",
+    "pfc_nextobs_bg_obs_rl": "PFC-BG",
+    "pfc_nextobs_bg_rl": "PFC-BG (no BG obs)",
+    "pfc_nextobs_bg_obs_e2e_rl": "PFC-BG (e2e RL)",
+    "pfc_nextobs_bg_e2e_rl": "PFC-BG (e2e RL, no BG obs)",
+    "pfc_bg_obs_e2e_rl": "PFC-BG (e2e RL, no obs pred)",
+    "pfc_bg_e2e_rl": "PFC-BG (e2e RL, no obs pred, no BG obs)",
+    "pfc_bg_obs_rl": "PFC-BG (no obs pred)",
+    "pfc_bg_rl": "PFC-BG (no obs pred, no BG obs)",
+    "pfc_nextobs_bg_obs_rl_bp_win30": "PFC-BG (Blanco-Pozo)",
+    "pfc_nextobs_bg_obs_rl_bp": "PFC-BG (Blanco-Pozo, no window)",
+    "ff_history": "Feedforward",
+}
+
+BASELINE_LABELS = {
+    "inference": "Inference", "model_based": "Model-based", "model_free": "Model-free",
+    "bayes (ideal)": "Bayes (ideal)", "thompson": "Thompson sampling", "q_learning": "Q-learning",
+}
+
+
+def display_name(agent):
+    """The label for an agent (variant or baseline) in figures; unknown names are kept as they
+    are. Feedforward controls are named by their history length, e.g. ff_history_n4."""
+    if agent in VARIANT_LABELS:
+        return VARIANT_LABELS[agent]
+    if agent in BASELINE_LABELS:
+        return BASELINE_LABELS[agent]
+    if agent.startswith("ff_history_n"):
+        n = agent.rsplit("_n", 1)[1]
+        return f"Feedforward (last {n} trial{'s' if n != '1' else ''})"
+    return agent
