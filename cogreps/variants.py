@@ -100,6 +100,9 @@ VARIANTS = {
         weights={**RL, "obs": 1.0},
     ),
 
+    ## Older variants, kept so earlier jobs still run. pfc_nextobs_bg_obs_rl is the same model;
+    # jobs now set sizes, inputs and learning rates in their configs, and n_back = 30 is the
+    # default, so new jobs don't need these.
     ## Blanco-Pozo et al. (2024) settings: 16 GRU units, 10 ReLU units, inputs of the
     # observation and previous action only (no previous reward), and separate PFC and BG
     # learning rates (0.01 and 0.05)
@@ -217,14 +220,14 @@ def full_settings(settings, saved=False):
 #   PFC-BG  Blanco-Pozo et al.-style: the RNN trained only to predict the next observation, and a
 #           ReLU "BG" layer, given the RNN state and the observation, trained by RL alone
 # Modifiers say what differs: "no obs pred" (no prediction loss), "e2e RL" (RL gradients reach
-# the RNN, for PFC-BG), "no e2e RL" (they don't, for PFC), "no BG obs" (the BG layer isn't given
-# the observation).
+# the RNN, for PFC-BG), "readout RL" (they reach only the linear readout, for PFC), "no BG obs"
+# (the BG layer isn't given the observation).
 
 VARIANT_LABELS = {
     "pfc_nextobs_rl": "PFC",
     "pfc_rl": "PFC (no obs pred)",
-    "pfc_nextobs_readout_rl": "PFC (no e2e RL)",
-    "pfc_readout_rl": "PFC (no e2e RL, no obs pred)",
+    "pfc_nextobs_readout_rl": "PFC (readout RL)",
+    "pfc_readout_rl": "PFC (readout RL, no obs pred)",
     "pfc_nextobs_bg_obs_rl": "PFC-BG",
     "pfc_nextobs_bg_rl": "PFC-BG (no BG obs)",
     "pfc_nextobs_bg_obs_e2e_rl": "PFC-BG (e2e RL)",
@@ -233,8 +236,11 @@ VARIANT_LABELS = {
     "pfc_bg_e2e_rl": "PFC-BG (e2e RL, no obs pred, no BG obs)",
     "pfc_bg_obs_rl": "PFC-BG (no obs pred)",
     "pfc_bg_rl": "PFC-BG (no obs pred, no BG obs)",
-    "pfc_nextobs_bg_obs_rl_bp_win30": "PFC-BG (Blanco-Pozo)",
-    "pfc_nextobs_bg_obs_rl_bp": "PFC-BG (Blanco-Pozo, no window)",
+    # Older variants, kept so earlier jobs still run: the PFC-BG model with its sizes and
+    # learning rates written in (16 x 10 units; jobs now set these in their configs), and with
+    # or without the 30-step window (now the default)
+    "pfc_nextobs_bg_obs_rl_bp_win30": "PFC-BG",
+    "pfc_nextobs_bg_obs_rl_bp": "PFC-BG (no window)",
     "ff_history": "Feedforward",
 }
 
