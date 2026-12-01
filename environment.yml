@@ -40,6 +40,7 @@ dependencies:
 
       # Utilities and testing
       - tqdm
+      - wandb          # live training logs (a "wandb" section in a job config; cogreps/tracking.py)
       - pyyaml
       - pytest
 

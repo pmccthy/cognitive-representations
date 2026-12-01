@@ -1,0 +1,32 @@
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v4.json",
+  "description": "Heatmap of a run summary value (e.g. final/learned, final/updates_to_plateau, final/mb_index) averaged over the runs with each pair of settings (e.g. lr_bg x batch_size). Cells show the mean and, below it, the number of runs. Runs missing the value (e.g. updates_to_plateau of a run that never learned) are left out of that cell's mean.",
+  "data": {"name": "wandb"},
+  "transform": [
+    {"filter": "isValid(datum['${field:value}'])"},
+    {"aggregate": [{"op": "mean", "field": "${field:value}", "as": "mean"},
+                   {"op": "count", "as": "runs"}],
+     "groupby": ["${field:x}", "${field:y}"]},
+    {"calculate": "format(datum.mean, '.2f')", "as": "mean_text"},
+    {"calculate": "'n = ' + datum.runs", "as": "runs_text"},
+    {"joinaggregate": [{"op": "min", "field": "mean", "as": "lo"}, {"op": "max", "field": "mean", "as": "hi"}]},
+    {"calculate": "datum.hi > datum.lo ? (datum.mean - datum.lo) / (datum.hi - datum.lo) : 0", "as": "shade"}
+  ],
+  "width": "container",
+  "height": "container",
+  "encoding": {
+    "x": {"field": "${field:x}", "type": "ordinal", "title": "${string:x_title}", "axis": {"labelAngle": 0}},
+    "y": {"field": "${field:y}", "type": "ordinal", "title": "${string:y_title}", "sort": "descending"}
+  },
+  "layer": [
+    {"mark": {"type": "rect", "tooltip": {"content": "data"}},
+     "encoding": {"color": {"field": "mean", "type": "quantitative", "title": "${string:value_title}",
+                            "scale": {"scheme": "viridis"}}}},
+    {"mark": {"type": "text", "baseline": "bottom", "fontSize": 13, "fontWeight": "bold"},
+     "encoding": {"text": {"field": "mean_text", "type": "nominal"},
+                  "color": {"condition": {"test": "datum.shade > 0.6", "value": "black"}, "value": "white"}}},
+    {"mark": {"type": "text", "baseline": "top", "dy": 3, "fontSize": 10},
+     "encoding": {"text": {"field": "runs_text", "type": "nominal"},
+                  "color": {"condition": {"test": "datum.shade > 0.6", "value": "black"}, "value": "white"}}}
+  ]
+}

@@ -1,0 +1,74 @@
+{
+  "out": "results/30_11_26_bandit_wang2016/uniform",
+  "task": {
+    "name": "bandit",
+    "n_trials": 100,
+    "p_left": "uniform",
+    "reward_obs": true
+  },
+  "model": {
+    "core": "gru",
+    "hidden_size": 64,
+    "readout_hidden": 16,
+    "n_back": 30,
+    "predict_via": "core"
+  },
+  "agent": {
+    "inputs": ["obs", "prev_action"],
+    "gamma": 0.0,
+    "lr": 0.01,
+    "lr_bg": 0.01,
+    "bootstrap": true,
+    "clip_grad": 1.0,
+    "obs_loss": "mse"
+  },
+  "loss_weights": {
+    "actor": 1.0,
+    "critic": 2.0,
+    "entropy": 0.05
+  },
+  "training": {
+    "n_updates": 2500,
+    "batch_size": 8,
+    "continuous": false,
+    "checkpoint_every": 100,
+    "save_checkpoints": true,
+    "seeds": 15,
+    "workers": null,
+    "learned_level": 0.59
+  },
+  "evaluation": {
+    "n_episodes": 300,
+    "n_trials": 100,
+    "seed": 10000,
+    "checkpoint_episodes": 50,
+    "greedy_test": true
+  },
+  "variants": [
+    "pfc_rl",
+    "pfc_readout_rl",
+    "pfc_nextobs_bg_obs_rl",
+    "pfc_nextobs_bg_rl",
+    "pfc_nextobs_bg_obs_e2e_rl",
+    "pfc_bg_obs_rl",
+    "pfc_bg_obs_e2e_rl",
+    "pfc_nextobs_rl"
+  ],
+  "overrides": {},
+  "baselines": {
+    "bayes (ideal)": {
+      "class": "BanditBayes"
+    },
+    "thompson": {
+      "class": "BanditBayes",
+      "policy": "thompson"
+    },
+    "q_learning": {
+      "class": "QLearner",
+      "alpha": 0.3,
+      "beta": 10.0
+    }
+  },
+
+  "wandb": {"project": "cognitive-representations", "mode": "online", "log_every": 10}
+}

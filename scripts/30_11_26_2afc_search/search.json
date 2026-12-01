@@ -1,0 +1,41 @@
+{
+  "base": "scripts/30_11_26_2afc_nowrong/config_batch1.json",
+  "out": "results/30_11_26_2afc_search",
+  "variants": [
+    "pfc_rl",
+    "pfc_nextobs_bg_obs_e2e_rl"
+  ],
+  "seeds": 5,
+  "total_trials": 800000,
+  "checkpoints": 40,
+  "grid": {
+    "agent.gamma": [
+      0,
+      0.5,
+      0.9
+    ],
+    "training.batch_size": [
+      1,
+      4,
+      16
+    ],
+    "agent.lr": [
+      0.001,
+      0.003,
+      0.01
+    ],
+    "lr_bg_ratio": [
+      1,
+      5
+    ]
+  },
+  "set": {
+    "training.save_checkpoints": false,
+    "evaluation.greedy_test": false
+  },
+  "wandb": {
+    "project": "cognitive-representations",
+    "mode": "online",
+    "log_every": 10
+  }
+}

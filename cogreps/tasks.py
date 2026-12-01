@@ -258,6 +258,9 @@ class TwoArmedBandit(TwoAFC):
         if any(not 0.0 <= v <= 1.0 for v in values):
             raise ValueError(f"p_left values must be between 0 and 1, got {p_left}")
         self.p_left_setting = p_left
+        better = {max(v, 1 - v) for v in values}
+        if len(better) == 1:  # the better arm's probability is known before the session starts
+            self.set_reward_probabilities(better.pop())
 
         # One cue instead of two stimuli; the "rule" is which arm is better
         self.OBSERVATIONS = ["GO", *self.OUTCOME_OBS]
@@ -284,8 +287,12 @@ class TwoArmedBandit(TwoAFC):
         """Set the arms' reward probabilities: LEFT p_left, RIGHT 1 - p_left (can be called from
         outside, like reverse(), which swaps them)."""
         self.rule = 0 if p_left >= 0.5 else 1
-        self.p_reward = max(p_left, 1.0 - p_left)  # the better arm (the "correct" choice)
-        self.p_reward_wrong = 1.0 - self.p_reward
+        self.set_reward_probabilities(max(p_left, 1.0 - p_left))
+
+    def set_reward_probabilities(self, p_better):
+        """The better arm (the "correct" choice) pays with p_better, the other with 1 - p_better."""
+        self.p_reward = p_better
+        self.p_reward_wrong = 1.0 - p_better
 
     @property
     def p_left(self):

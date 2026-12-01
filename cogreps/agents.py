@@ -73,13 +73,14 @@ class TwoAFCInference(Agent):
     rule is in force.
 
     It knows the task's structure (the two rules, the reversal and reward probabilities) but
-    never sees the true rule. After each choice it updates its belief with Bayes' rule given
+    never sees the true rule. It is also the ideal observer for a TwoArmedBandit whose arms keep
+    the same two probabilities and swap in blocks (the "rule" there is which arm is better). After each choice it updates its belief with Bayes' rule given
     the outcome, then allows for a possible reversal before the next trial. It has nothing
     to train: it is a reference for the best achievable behaviour and for the belief
     (`belief` = P(rule 1)) that networks could be decoded against.
     """
 
-    def __init__(self, env, p_reversal=None, p_reward=None, beta=None, seed=None):
+    def __init__(self, env, p_reversal=None, p_reward=None, p_reward_wrong=None, beta=None, seed=None):
         # Task structure; the true parameters are used unless others are given
         self.rules = env.RULES
         self.obs_labels = env.OBSERVATIONS
@@ -92,7 +93,7 @@ class TwoAFCInference(Agent):
         else:
             self.p_reversal = env.p_reversal
         self.p_reward = env.p_reward if p_reward is None else p_reward
-        self.p_reward_wrong = getattr(env, "p_reward_wrong", 0.0)
+        self.p_reward_wrong = getattr(env, "p_reward_wrong", 0.0) if p_reward_wrong is None else p_reward_wrong
         self.ignored = getattr(env, "ACTION_IGNORED_OBS", ["OUTCOME"])
         self.beta = beta  # None: always pick the more probable correct action
         self.rng = np.random.default_rng(seed)

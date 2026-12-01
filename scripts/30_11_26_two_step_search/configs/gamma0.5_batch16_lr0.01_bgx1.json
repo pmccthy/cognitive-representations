@@ -1,0 +1,88 @@
+{
+  "out": "results/30_11_26_two_step_search/gamma0.5_batch16_lr0.01_bgx1",
+  "task": {
+    "name": "two_step",
+    "n_steps": 600,
+    "n_trials": 100,
+    "transition_rule": 0,
+    "p_common": 0.8,
+    "p_good": 0.8,
+    "p_bad": 0.2,
+    "block_len": [
+      20,
+      39
+    ],
+    "p_reversal": 0.0,
+    "p_neutral": 0.0
+  },
+  "model": {
+    "core": "gru",
+    "hidden_size": 64,
+    "readout_hidden": 16,
+    "n_back": 30,
+    "predict_via": "core"
+  },
+  "agent": {
+    "inputs": [
+      "obs",
+      "prev_action"
+    ],
+    "gamma": 0.5,
+    "lr": 0.01,
+    "lr_bg": 0.01,
+    "bootstrap": true,
+    "clip_grad": 1.0,
+    "obs_loss": "mse"
+  },
+  "loss_weights": {
+    "actor": 1.0,
+    "critic": 2.0,
+    "entropy": 0.05
+  },
+  "training": {
+    "n_updates": 250,
+    "batch_size": 16,
+    "continuous": true,
+    "checkpoint_every": 6,
+    "save_checkpoints": true,
+    "seeds": 5,
+    "workers": null,
+    "learned_level": 0.55
+  },
+  "evaluation": {
+    "n_episodes": 10,
+    "n_steps": 600,
+    "n_trials": 100,
+    "seed": 10000,
+    "checkpoint_episodes": 10,
+    "greedy_test": false
+  },
+  "variants": [
+    "pfc_rl",
+    "pfc_nextobs_bg_obs_rl"
+  ],
+  "overrides": {},
+  "baselines": {
+    "inference": {
+      "class": "TwoStepInference",
+      "beta": 20.0
+    },
+    "model_based": {
+      "class": "TwoStepModelBased",
+      "alpha": 0.7,
+      "beta": 20.0
+    },
+    "model_free": {
+      "class": "TwoStepModelFree",
+      "alpha": 0.8,
+      "beta": 20.0,
+      "lam": 1.0
+    }
+  },
+  "wandb": {
+    "project": "cognitive-representations",
+    "mode": "online",
+    "log_every": 10,
+    "group": "30_11_26_two_step_search"
+  }
+}

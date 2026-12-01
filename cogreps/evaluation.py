@@ -224,6 +224,15 @@ def evaluate_bandit(agent, task, n_episodes=300, n_trials=100, seed=10_000):
         test_regret       cumulative regret per session, as in Wang et al. (2016): the summed
                           difference between the better arm's reward probability and the
                           chosen arm's
+        test_win_stay     P(same arm as on the previous trial | previous trial rewarded)
+        test_lose_shift   P(other arm | previous trial unrewarded)
+    and, if the arms swap within sessions (block_len or p_reversal):
+        test_correct_after_reversal  P(correct) over the first 10 trials after a swap (the
+                                     ideal observer, which knows the arms are linked, ~0.63 with
+                                     arms 0.8/0.2 in blocks of 20-39; Q-learning with independent
+                                     values ~0.38, below chance, as it keeps choosing the old arm)
+    The trial table then also has trials_since_reversal (0 on a swap's first trial; NaN before
+    the session's first swap).
     """
     env = TwoArmedBandit(**{**task, "n_trials": n_trials, "continuous": False})
     if callable(agent):
@@ -244,6 +253,29 @@ def evaluate_bandit(agent, task, n_episodes=300, n_trials=100, seed=10_000):
                 "test_correct": float(trials.correct.mean()),
                 "test_correct_late": float(trials.correct[late].mean()),
                 "test_regret": float(trials.groupby("episode").regret.sum().mean())}
+
+    # Win-stay, lose-shift
+    session = trials.groupby("episode")
+    previous_action, previous_reward = session.action.shift(), session.reward.shift()
+    stay = (trials.action == previous_action)[previous_action.notna()]
+    rewarded = previous_reward[previous_action.notna()] > 0
+    measures["test_win_stay"] = float(stay[rewarded].mean()) if rewarded.any() else np.nan
+    measures["test_lose_shift"] = float(1 - stay[~rewarded].mean()) if (~rewarded).any() else np.nan
+
+    # Adapting to swaps of the arms
+    if task.get("block_len") is not None or task.get("p_reversal", 0) > 0:
+        since = []
+        for _, run in session:
+            rule = run.rule.to_numpy()
+            starts = np.flatnonzero(np.diff(rule)) + 1  # first trial of each new block
+            count = np.full(len(rule), np.nan)
+            for i, start in enumerate(starts):
+                end = starts[i + 1] if i + 1 < len(starts) else len(rule)
+                count[start:end] = np.arange(end - start)
+            since.append(count)
+        trials["trials_since_reversal"] = np.concatenate(since)
+        early = trials.trials_since_reversal < 10
+        measures["test_correct_after_reversal"] = float(trials.correct[early].mean()) if early.any() else np.nan
     return measures, trials
 
 
