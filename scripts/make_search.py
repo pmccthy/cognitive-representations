@@ -24,9 +24,18 @@ The search file (JSON):
     set           settings changed in every condition, "<section>.<name>": value
     wandb         the configs' "wandb" section (its group is set to the search's name, so all
                   conditions are one W&B group; null or absent: no W&B logging)
+    tag           optional: a prefix for this search's condition names, e.g. "ent0.1"
 Writes, next to the search file: configs/<condition>.json (one per combination, named by its
 settings), conditions.csv (each condition's settings) and run.sh.
-Summarise the results (also part-way through) with scripts/summarise_search.py.
+Summarise the results (also part-way through) with scripts/summarise_search.py, and plot them
+with scripts/plot_search.py (run.sh does both at the end).
+
+Sweeping more settings later into the same results folder: write another search file with the
+same "out" (e.g. a new grid, or the same grid with a changed "set"). Its conditions go beside
+the earlier ones and scripts/plot_search.py plots them all together, reading each condition's
+settings from its config. Condition names come from the grid values (and the tag), so two
+searches can produce the same name; if that folder already holds runs with other settings,
+this script stops and asks for a "tag" rather than let them mix.
 """
 
 import argparse
@@ -75,13 +84,33 @@ def make_condition(base, search, settings):
     training["seeds"] = search["seeds"]
     config["variants"] = search["variants"]
     config["overrides"] = {}
-    name = "_".join(f"{short(k)}{v}" for k, v in settings.items())
+    name = "_".join(([search["tag"]] if search.get("tag") else []) + [f"{short(k)}{v}" for k, v in settings.items()])
     config["out"] = f"{search['out'].rstrip('/')}/{name}"
     if search.get("wandb"):
         config["wandb"] = {**search["wandb"], "group": Path(search["out"]).name}
     else:
         config.pop("wandb", None)
     return name, config
+
+
+SAME_FOLDER_OK = {"out", "variants", "overrides", "wandb"}
+
+
+def check_existing(saved, config, search_path):
+    """Stop if a condition folder of this name already holds runs trained with other settings
+    (seeds, workers and the variants trained may differ)."""
+    if not saved.exists():
+        return
+    old = json.loads(saved.read_text())
+    def settings(c):
+        c = {k: v for k, v in c.items() if k not in SAME_FOLDER_OK}
+        c["training"] = {k: v for k, v in c.get("training", {}).items() if k not in ("seeds", "workers", "extend")}
+        return c
+    if settings(old) != settings(config):
+        diff = sorted(f"{s}.{k}" for s in set(settings(old)) | set(settings(config)) if isinstance(config.get(s), dict)
+                      for k in set(old.get(s, {})) | set(config.get(s, {})) if old.get(s, {}).get(k) != config.get(s, {}).get(k))
+        raise SystemExit(f"{saved.parent} already holds runs with other settings ({', '.join(diff)}). "
+                         f'Add a "tag" to {search_path} so this search\'s conditions get their own names.')
 
 
 def main():
@@ -99,6 +128,7 @@ def main():
     for values in itertools.product(*search["grid"].values()):
         settings = dict(zip(keys, values))
         name, config = make_condition(base, search, settings)
+        check_existing(Path(config["out"]) / "config.json", config, path)
         config_path = folder / "configs" / f"{name}.json"
         config_path.write_text(json.dumps(config, indent=2) + "\n")
         load_config(config_path)  # checks the config is complete and its variants exist
@@ -129,6 +159,7 @@ mkdir -p {out}
 KEEP_AWAKE=$(command -v caffeinate >/dev/null && echo "caffeinate -i" || echo "")
 $KEEP_AWAKE python scripts/train.py --config {folder}/configs/*.json 2>&1 | tee -a {out}/train.log
 python scripts/summarise_search.py --search {path}
+python scripts/plot_search.py --results {out}
 """)
     print(f"{len(rows)} conditions, {n_runs} networks: configs in {folder}/configs/, "
           f"run with: bash {folder}/run.sh")

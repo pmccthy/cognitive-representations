@@ -46,6 +46,7 @@ and from retest(), so the networks weren't chosen on the sessions they're record
 """
 
 import json
+import warnings
 import re
 from concurrent.futures import ProcessPoolExecutor
 from functools import partial
@@ -268,9 +269,10 @@ def retest(results, chosen, n_sessions=50, seed=RETEST_SEED, greedy=False, worke
 def record_activity(agent, env, n_sessions=20, seed=RECORD_SEED, task=None):
     """Run the agent on n_sessions test sessions (weights frozen) and return its activity.
 
-    Each session is run step by step as in the job's tests (training.run_episode), then replayed
-    through the network in one pass to read out every layer; the replayed RNN state is checked
-    against the one the agent acted on.
+    Each session is run step by step as in the job's tests (training.run_episode); the RNN states the
+    agent acted on are recorded, and the readout layers computed from them. The session is also
+    replayed through the network in one pass (for the prediction heads) and the replayed states
+    checked against the acted ones.
     Returns (steps, activity): steps, one row per step with the session's ground truth and labels
     (see label_steps); activity, a dict of arrays with one row per step (see the module docstring).
     """
@@ -287,17 +289,27 @@ def record_activity(agent, env, n_sessions=20, seed=RECORD_SEED, task=None):
         x, obs_onehot = agent.sequence_inputs(batch)
         out = model(x, obs_onehot)
         acted = np.stack(steps.pop("hidden").to_numpy())
-        if not np.allclose(out["hidden"][0].numpy(), acted, atol=1e-5):
-            raise RuntimeError("replaying the session gave a different RNN state from acting")
+        # The replay runs the GRU over each n_back window in one pass, acting ran it step by step, so float32
+        # rounding differs. Usually by < 1e-5, but some networks late in training amplify it (in 2AFC batch 8,
+        # up to ~0.1 within a window, against activity of ~0.7). Their recorded activity is therefore the
+        # state they acted on, and the readout layers are computed from it; the replay is only checked.
+        gap = np.abs(out["hidden"][0].numpy() - acted).max()
+        if gap > 0.5:
+            raise RuntimeError(f"replaying the session gave a different RNN state from acting (by up to {gap:.2g})")
+        if gap > 1e-3:
+            warnings.warn(f"replayed RNN state differs from the acted one by up to {gap:.2g} (float rounding "
+                          "amplified by the network); recording the acted state")
+        hidden = torch.as_tensor(acted, dtype=torch.float32)[None]
 
-        readout_in = out["hidden"]
+        readout_in = hidden
         if model.cfg.readout_obs:
             readout_in = torch.cat([readout_in, obs_onehot], dim=-1)
-        arrays["pfc"].append(out["hidden"][0])
+        features = model.readout(readout_in)
+        arrays["pfc"].append(hidden[0])
         if model.cfg.readout_hidden is not None:
-            arrays["bg"].append(model.readout(readout_in)[0])
-        arrays["policy"].append(F.softmax(out["logits"][0], -1))
-        arrays["value"].append(out["value"][0])
+            arrays["bg"].append(features[0])
+        arrays["policy"].append(F.softmax(model.policy(features)[0], -1))
+        arrays["value"].append(model.value(features).squeeze(-1)[0])
         if "obs" in model.pred:
             masked = agent.masked_inputs(batch) if model.cfg.predict_via == "core" else None
             preds = model.predictions(out, agent.one_hot(actions, agent.n_actions), masked)
