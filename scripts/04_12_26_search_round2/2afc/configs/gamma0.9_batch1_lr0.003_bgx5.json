@@ -1,0 +1,79 @@
+{
+  "out": "results/30_11_26_2afc_search/gamma0.9_batch1_lr0.003_bgx5",
+  "task": {
+    "name": "2afc",
+    "n_trials": 100,
+    "rule": null,
+    "p_reward": 0.8,
+    "p_reward_wrong": 0.0,
+    "block_len": [
+      20,
+      39
+    ],
+    "reward_obs": true,
+    "p_stim1": 0.5
+  },
+  "model": {
+    "core": "gru",
+    "hidden_size": 64,
+    "readout_hidden": 16,
+    "n_back": 30,
+    "predict_via": "core"
+  },
+  "agent": {
+    "inputs": [
+      "obs",
+      "prev_action"
+    ],
+    "gamma": 0.9,
+    "lr": 0.003,
+    "lr_bg": 0.015,
+    "bootstrap": true,
+    "clip_grad": 1.0,
+    "obs_loss": "mse"
+  },
+  "loss_weights": {
+    "actor": 1.0,
+    "critic": 2.0,
+    "entropy": 0.05
+  },
+  "training": {
+    "n_updates": 8000,
+    "batch_size": 1,
+    "continuous": true,
+    "checkpoint_every": 200,
+    "save_checkpoints": false,
+    "seeds": 5,
+    "workers": null,
+    "learned_level": 0.52
+  },
+  "evaluation": {
+    "n_episodes": 10,
+    "n_trials": 100,
+    "seed": 10000,
+    "checkpoint_episodes": 10,
+    "greedy_test": false
+  },
+  "variants": [
+    "pfc_rl",
+    "pfc_nextobs_rl",
+    "pfc_nextobs_bg_obs_rl"
+  ],
+  "overrides": {},
+  "baselines": {
+    "bayes (ideal)": {
+      "class": "TwoAFCInference"
+    },
+    "q_learning": {
+      "class": "QLearner",
+      "alpha": 0.3,
+      "beta": 10.0
+    }
+  },
+  "wandb": {
+    "project": "cognitive-representations",
+    "mode": "online",
+    "log_every": 10,
+    "group": "30_11_26_2afc_search"
+  }
+}

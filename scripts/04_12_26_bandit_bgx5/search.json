@@ -1,0 +1,37 @@
+{
+  "base": "scripts/01_12_26_bandit_reversal/config_gamma0.json",
+  "out": "results/01_12_26_bandit_reversal",
+  "variants": [
+    "pfc_rl",
+    "pfc_readout_rl",
+    "pfc_nextobs_bg_obs_rl",
+    "pfc_nextobs_bg_rl",
+    "pfc_nextobs_bg_obs_e2e_rl",
+    "pfc_bg_obs_rl",
+    "pfc_bg_obs_e2e_rl",
+    "pfc_nextobs_rl"
+  ],
+  "seeds": 5,
+  "total_trials": 400000,
+  "checkpoints": 80,
+  "grid": {
+    "agent.gamma": [
+      0
+    ],
+    "training.batch_size": [
+      1
+    ],
+    "agent.lr": [
+      0.01
+    ],
+    "lr_bg_ratio": [
+      5
+    ]
+  },
+  "set": {},
+  "wandb": {
+    "project": "cognitive-representations",
+    "mode": "online",
+    "log_every": 10
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "base": "scripts/30_11_26_two_step_reference/config.json",
+  "out": "results/30_11_26_two_step_search",
+  "variants": [
+    "pfc_rl",
+    "pfc_nextobs_rl",
+    "pfc_nextobs_bg_obs_rl"
+  ],
+  "seeds": 5,
+  "total_trials": 400000,
+  "checkpoints": 40,
+  "grid": {
+    "agent.gamma": [
+      0.5,
+      0.9,
+      0.97
+    ],
+    "training.batch_size": [
+      1
+    ],
+    "agent.lr": [
+      0.001,
+      0.003,
+      0.01,
+      0.02,
+      0.03
+    ],
+    "lr_bg_ratio": [
+      1,
+      5
+    ]
+  },
+  "set": {
+    "training.save_checkpoints": true,
+    "evaluation.greedy_test": false
+  },
+  "wandb": {
+    "project": "cognitive-representations",
+    "mode": "online",
+    "log_every": 10
+  }
+}

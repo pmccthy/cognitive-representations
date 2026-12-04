@@ -14,3 +14,4 @@ mkdir -p results/30_11_26_2afc_search
 KEEP_AWAKE=$(command -v caffeinate >/dev/null && echo "caffeinate -i" || echo "")
 $KEEP_AWAKE python scripts/train.py --config scripts/30_11_26_2afc_search/configs/*.json 2>&1 | tee -a results/30_11_26_2afc_search/train.log
 python scripts/summarise_search.py --search scripts/30_11_26_2afc_search/search.json
+python scripts/plot_search.py --results results/30_11_26_2afc_search

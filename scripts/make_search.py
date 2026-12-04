@@ -25,6 +25,10 @@ The search file (JSON):
     wandb         the configs' "wandb" section (its group is set to the search's name, so all
                   conditions are one W&B group; null or absent: no W&B logging)
     tag           optional: a prefix for this search's condition names, e.g. "ent0.1"
+    skip          optional: combinations not to write, as a list of settings, e.g.
+                  [{"agent.gamma": 0, "agent.lr": 0.01, "lr_bg_ratio": 1}], for settings already
+                  trained in another folder of "out" (e.g. a main job); a combination is skipped
+                  if it matches every setting of an entry
 Writes, next to the search file: configs/<condition>.json (one per combination, named by its
 settings), conditions.csv (each condition's settings) and run.sh.
 Summarise the results (also part-way through) with scripts/summarise_search.py, and plot them
@@ -127,6 +131,9 @@ def main():
     rows = []
     for values in itertools.product(*search["grid"].values()):
         settings = dict(zip(keys, values))
+        if any(all(settings.get(k) == v for k, v in skip.items()) for skip in search.get("skip", [])):
+            print("skipped (trained elsewhere):", settings)
+            continue
         name, config = make_condition(base, search, settings)
         check_existing(Path(config["out"]) / "config.json", config, path)
         config_path = folder / "configs" / f"{name}.json"

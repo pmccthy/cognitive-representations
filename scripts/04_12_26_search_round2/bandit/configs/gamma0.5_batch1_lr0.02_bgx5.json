@@ -1,0 +1,84 @@
+{
+  "out": "results/01_12_26_bandit_reversal/gamma0.5_batch1_lr0.02_bgx5",
+  "task": {
+    "name": "bandit",
+    "n_trials": 100,
+    "p_left": [
+      0.2,
+      0.8
+    ],
+    "block_len": [
+      20,
+      39
+    ],
+    "reward_obs": true
+  },
+  "model": {
+    "core": "gru",
+    "hidden_size": 64,
+    "readout_hidden": 16,
+    "n_back": 30,
+    "predict_via": "core"
+  },
+  "agent": {
+    "inputs": [
+      "obs",
+      "prev_action"
+    ],
+    "gamma": 0.5,
+    "lr": 0.02,
+    "lr_bg": 0.1,
+    "bootstrap": true,
+    "clip_grad": 1.0,
+    "obs_loss": "mse"
+  },
+  "loss_weights": {
+    "actor": 1.0,
+    "critic": 2.0,
+    "entropy": 0.05
+  },
+  "training": {
+    "n_updates": 4000,
+    "batch_size": 1,
+    "continuous": true,
+    "checkpoint_every": 50,
+    "save_checkpoints": true,
+    "seeds": 5,
+    "workers": null,
+    "learned_level": 0.57
+  },
+  "evaluation": {
+    "n_episodes": 50,
+    "n_trials": 100,
+    "seed": 10000,
+    "checkpoint_episodes": 20,
+    "greedy_test": true
+  },
+  "variants": [
+    "pfc_rl",
+    "pfc_nextobs_rl",
+    "pfc_nextobs_bg_obs_rl"
+  ],
+  "overrides": {},
+  "baselines": {
+    "bayes (ideal)": {
+      "class": "TwoAFCInference"
+    },
+    "thompson": {
+      "class": "BanditBayes",
+      "policy": "thompson",
+      "forget": 0.2
+    },
+    "q_learning": {
+      "class": "QLearner",
+      "alpha": 0.3,
+      "beta": 10.0
+    }
+  },
+  "wandb": {
+    "project": "cognitive-representations",
+    "mode": "online",
+    "log_every": 10,
+    "group": "01_12_26_bandit_reversal"
+  }
+}
