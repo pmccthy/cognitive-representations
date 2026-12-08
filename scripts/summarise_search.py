@@ -10,7 +10,9 @@ Run from the repo root, in the cogtasks environment:
 Saves in the search's results folder:
     search_runs.csv      one row per network: its condition's settings, learning outcome
                          (learned / learned, then lost it / never learned, as learning_outcomes.csv)
-                         and summary measures
+                         and summary measures. A two-step network completing fewer than half the
+                         trials its test sessions allow has stalled: its test reward is NaN and it
+                         counts as not learned
     search_summary.csv   one row per condition and variant: networks finished, success rate (share
                          learned), lost rate, mean test reward, and over the networks that learned:
                          the task's key measure (mb_index, test_inference or test_regret) and the
@@ -37,6 +39,9 @@ from cogreps.variants import display_name
 from train import TASKS, load_config, task_name
 
 
+STALLED_SHARE = 0.5
+
+
 def load_runs(search, conditions):
     """Every finished network of every condition, with its condition's settings."""
     keys = list(search["grid"])
@@ -48,6 +53,11 @@ def load_runs(search, conditions):
         if not summaries:
             continue
         summary = pd.DataFrame(summaries)
+        # Stalled networks (two-step: fewer than half the test session's trials completed) have a
+        # test reward from a handful of trials or none: NaN, so they count as not learned
+        min_trials = STALLED_SHARE * (config["evaluation"].get("n_trials") or 0)
+        if "test_trials" in summary:
+            summary.loc[summary.test_trials < min_trials, "test_reward"] = np.nan
         checkpoints = [pd.read_csv(p) for p in sorted(out.glob("runs/*/checkpoints.csv.gz"))]
         level = config["training"]["learned_level"]
         outcomes = learning_outcomes(summary, level, pd.concat(checkpoints) if checkpoints else None)

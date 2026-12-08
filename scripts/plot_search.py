@@ -19,9 +19,13 @@ checkpoint_every, which follow from total_trials and batch size). agent.lr_bg is
 lr_bg_ratio (lr_bg / lr). A setting missing from some configs (added in a later sweep) is
 "default" in those conditions.
 
-Measures (those present are plotted): success (fraction of seeds that learned), test_reward,
+Measures (those present are plotted): success (fraction of seeds that learned and still perform
+above the condition's learned_level in the final test, as in learning_outcomes.csv), test_reward,
 the task's own (TwoAFC test_inference, two-step mb_index, bandit test_correct_after_reversal),
 and trials_to_plateau (seeds that learned only).
+Stalled networks: a two-step network that completes fewer than half the trials a test session
+allows (evaluation n_trials) has stopped doing the task; its test reward, from a handful of trials
+or none, is set to NaN (left out of the means) and it counts as not learned.
 
 Writes, in <results>/figures/search/ (or --out; a --where filter adds its own subfolder):
     search_table.csv        one row per condition and variant: its settings, networks finished,
@@ -62,6 +66,7 @@ LABELS = {"success": "Seeds that learned", "test_reward": "Test reward per trial
           "test_inference": "Inference score", "mb_index": "Model-based index",
           "test_correct_after_reversal": "P(correct), 10 trials\nafter a reversal",
           "trials_to_plateau": "Trials to plateau", "test_correct": "P(correct choice)"}
+STALLED_SHARE = 0.5  # a test session with fewer than this share of its n_trials completed: stalled
 LEARNERS_ONLY = {"trials_to_plateau", *TASK_MEASURE.values()}  # averaged over seeds that learned only
 TICK = {"agent.gamma": "γ", "agent.lr": "lr", "training.batch_size": "batch", "agent.lr_bg_ratio": "BG×"}
 SHORT = {"agent.gamma": "gamma", "training.batch_size": "batch size", "agent.lr": "learning rate",
@@ -108,10 +113,14 @@ def collect(results):
 
     rows, curves = [], []
     for c in conditions:
+        level = configs[c.name]["training"].get("learned_level")
+        min_trials = STALLED_SHARE * (configs[c.name]["evaluation"].get("n_trials") or 0)
         per_update = configs[c.name]["training"]["batch_size"] * configs[c.name]["task"].get("n_trials", 1)
         for summary in sorted((c / "runs").glob("*/summary.json")):
             s = json.loads(summary.read_text())
-            rows.append({"condition": c.name, **s, **flat.loc[c.name].to_dict()})
+            if s.get("test_trials") is not None and s["test_trials"] < min_trials:
+                s["test_reward"] = np.nan  # stalled: see the docstring
+            rows.append({"condition": c.name, **s, **flat.loc[c.name].to_dict(), "_level": level})
             ck = summary.parent / "checkpoints.csv.gz"
             if ck.exists():
                 d = pd.read_csv(ck, usecols=lambda col: col in ("update", "test_reward"))
@@ -121,7 +130,8 @@ def collect(results):
     if not rows:
         raise SystemExit(f"No finished networks (runs/*/summary.json) in {results} yet")
     runs = pd.DataFrame(rows)
-    runs["success"] = runs["updates_to_learn"].notna().astype(float)
+    # learned and kept it: final test reward above the condition's learned level (NaN counts as not)
+    runs["success"] = (runs["test_reward"] > runs.pop("_level").astype(float)).astype(float)
     for m in LEARNERS_ONLY & set(runs.columns):  # meaningless for seeds still at chance
         runs.loc[runs["success"] == 0, m] = np.nan
     curves = pd.concat(curves, ignore_index=True).merge(flat, left_on="condition", right_index=True) if curves else None
