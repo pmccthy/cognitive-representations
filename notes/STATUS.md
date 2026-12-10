@@ -3,17 +3,18 @@
 Shared between Claude Code and the analysis chat (see CLAUDE.md). Rewrite in place; keep it
 current and short; history goes in LOG.md.
 
-Last updated: 2026-12-08 17:05, Claude Code
+Last updated: 2026-12-09 13:00, Claude Code
 
 ## Jobs
 
-**Running.** `scripts/08_12_26_main_30_seeds` (started 8 Dec 16:51; log
-`results/08_12_26_main_30_seeds.log`):
-- Bandit gamma 0 goes from 15 to 30 seeds (about 1.5 h).
-- 2AFC batch-1 long is extended to 6.4M trials and goes from 15 to 30 seeds, without `pfc_readout_rl`
-  (about 38 h, done about 10 Dec 08:00).
+**Running.** Nothing.
 
-See LOG 2026-12-08 17:05.
+**Done, ready to analyse (10 Dec 04:19).** All three main jobs now have 30 networks per variant:
+- 2AFC `results/04_12_26_2afc_batch1_long`: 6.4M trials. PFC-BG is still rising slowly.
+- Bandit `results/01_12_26_bandit_reversal/gamma0`.
+- Two-step `results/30_11_26_two_step_reference`.
+
+See LOG 2026-12-10 04:25.
 
 **Done, ready to analyse (8 Dec).** Search round 2, all three parts: bandit (7 Dec), 2AFC and two-step
 (8 Dec 11:30); summaries and figures in each search folder. See LOG 2026-12-08 16:10.
@@ -31,7 +32,13 @@ See LOG 2026-12-08 17:05.
 
 ## Current defaults and decisions
 
-- **Decoding notebooks:** all four have been run and are up to date in `nb/`.
+- **Decoding notebooks (main jobs, 8 Dec):** `01_12_26_decoding_two_step_reference` (run 8 Dec, 180 networks),
+  `03_12_26_decoding_bandit_reversal_gamma0` (run 8 Dec, 196 matched, 157 kept),
+  `08_12_26_decoding_2afc_batch1_long` (to run Thu 10 Dec). Built by `nb/build/` (see LOG 20:40). Run them
+  outside Claude Code's sandbox.
+- **Matching targets:** two-step 0.63 (first, ±0.02; 6 PFC-trained variants); bandit 0.70 (first, ±0.02;
+  7 variants, adding PFC-BG (no obs pred)); 2AFC 0.65 (closest, ±0.03; 6 PFC-trained variants). The bandit and
+  2AFC targets are proposed and awaiting Patrick's OK; the 2AFC one gets rechecked on the 6.4M data.
 - **Trial balancing: dropped (Patrick, 8 Dec).**
   - Use all steps, with cross-validated distances for the RDMs.
   - All 180 two-step networks are kept; variant decoding is unchanged (0.71).
@@ -51,6 +58,13 @@ See LOG 2026-12-08 17:05.
   - 30 networks per variant, trained to a plateau.
   - Main results: two-step `30_11_26_two_step_reference`; bandit `01_12_26_bandit_reversal/gamma0`;
     2AFC `04_12_26_2afc_batch1_long`. The last two are being filled to 30 seeds.
+- **Test sessions (Patrick, 9 Dec):** new jobs use `checkpoint_episodes` 50 and a final test of 300 sessions
+  (`n_episodes`). Finished jobs are re-tested on 300 with `scripts/retest.py --sessions 300`, then plotted with
+  `scripts/plot.py --tests retest_sampled_300_sessions`. Notebook re-tests use 300 sessions.
+- **Names: no full stops in file or folder names (Patrick, 9 Dec);** use underscores, e.g.
+  `decoding_test_reward_0_63`.
+- **Checkpoint test reward on the two-step reads about 0.02 high:** the 10 fixed test sessions are easy
+  (LOG 9 Dec 11:40).
 - **Plots comparing variants:** tick/cross feature table under the x axis,
   `cogreps.variant_axis.variant_table`.
 - **Search variants from round 2 on:** PFC (no obs pred), PFC, PFC-BG on every task.
@@ -81,20 +95,23 @@ See LOG 2026-12-08 17:05.
 - [ ] Start and monitor the queued jobs when Patrick asks. Log the start and finish in LOG.md.
 
 ### For the analysis chat
-- [ ] Once the 30-seed job finishes, run on each task's main results folder (above):
-  - the summaries;
-  - the RDM and decoding analyses: all steps, no balancing (`BALANCE_TRIALS = False` in
-    `nb/build`), cross-validated RDM distances;
-  - every variant comparison plotted with `variant_table`;
-  - then cross-task comparisons of decoding accuracy per variant.
-  - The two-step can start now.
+- [x] Build updated (no balancing, cross-validated RDMs, `variant_table`, main folders); two-step run (LOG 20:40).
+- [x] Bandit decoding notebook run on 30 seeds (LOG 21:30).
+- [ ] Running in Claude Code (9 Dec): 300-session re-tests and replots of two-step and bandit; then the notebooks
+      `09_12_26_decoding_two_step_reference_0_60_all` (8 variants at 0.60), `..._final` (8 variants, end of
+      training), and the two-step and bandit main notebooks again (300-session re-tests). LOG 9 Dec 13:00.
+- [ ] 2AFC decoding notebook, Thu 10 Dec after the job ends:
+      `cd nb && PYTHONPATH=.. ~/miniforge3/envs/cogtasks/bin/python build/run_nb.py 08_12_26_decoding_2afc_batch1_long.ipynb`
+      (outside the sandbox). Recheck the 0.65 target against the 6.4M curves first.
+- [ ] Cross-task figure (variant decodability, shared factors choice / outcome / previous reward, RDM similarity
+      between variants; normalised to chance, with nulls, `variant_table` axes): layout proposed to Patrick,
+      build after his OK.
 - [ ] When the bandit BG x5 job finishes: compare it with `gamma0/` (learning, reward, reversal
       measures). Then recommend whether 5x becomes the default.
 - [ ] When the 2AFC batch-1 long job finishes: compare it with `30_11_26_2afc_nowrong/batch1` and
       `batch8` (`scripts/compare_jobs.py`, command in its run.sh). Gamma differs from batch1 (0.5 vs 0).
 - [ ] Two-step search plots: use `--where training.batch_size=1` (see LOG 17:41).
-- [ ] Round 2 has finished on all three tasks: summarise it (learning rate, BG ratio, gamma, batch size,
-      per variant) and recommend the settings for the next main jobs.
+- [x] Round-2 search summary and settings confirmation: LOG 19:00.
 
 ### For Patrick
 - [ ] Empty `_to_delete/`.
@@ -115,3 +132,5 @@ See LOG 2026-12-08 17:05.
   - More seeds would help both.
 - **Stability:** single-split decoding moves by about 0.05 between random fold splits. Repeating
   the fold split would steady it.
+
+- 9 Dec 13:35 (code): two-step decoding matched on training reward done: `decoding_train_reward_0_6` (all 8), `decoding_train_reward_0_62` (6), `decoding_final`. Re-tests skipped there; 300-session re-tests still to run (LOG 9 Dec 13:35).

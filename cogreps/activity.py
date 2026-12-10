@@ -186,6 +186,30 @@ def checkpoint_curves(results, window=3):
     return curves
 
 
+def add_training_reward(curves, results, window=150):
+    """Add train_reward (and the same as smoothed_train_reward) to checkpoint_curves' table: each network's
+    reward per trial during training, averaged over `window` updates centred on the checkpoint
+    (150 by default, the span checkpoint_curves smooths the test reward over: 3 checkpoints 50 apart; Patrick, 9 Dec). Training
+    sessions are ordinary (unlike the job's fixed checkpoint test sessions, which can be easy or hard) and there
+    are many more trials, so it can be matched on instead of test_reward. An update's episode is collected with
+    the weights saved at the checkpoint of the same number, so the window is centred on those weights."""
+    history = pd.read_csv(Path(results) / "history.csv.gz", usecols=["agent", "seed", "update", "reward_per_trial"])
+    rows = []
+    for (agent, seed), h in history.groupby(["agent", "seed"]):
+        h = h.sort_values("update")
+        x = h.reward_per_trial.to_numpy(float)
+        kernel = np.ones(window)
+        total = np.convolve(x, kernel, mode="same")
+        count = np.convolve(np.ones_like(x), kernel, mode="same")
+        rows.append(pd.DataFrame({"agent": agent, "seed": seed, "update": h["update"].to_numpy(),
+                                  "train_reward": total / count}))
+    smoothed = pd.concat(rows, ignore_index=True)
+    curves = curves.drop(columns=["train_reward", "smoothed_train_reward"], errors="ignore")
+    curves = curves.merge(smoothed, on=["agent", "seed", "update"], how="left")
+    curves["smoothed_train_reward"] = curves["train_reward"]
+    return curves
+
+
 def seeds_reaching(curves, levels, measure="test_reward"):
     """Number of seeds of each variant whose smoothed curve ever reaches each level (with the
     total in the last column), to choose a target every variant reaches."""
@@ -205,7 +229,9 @@ def match_performance(curves, target, measure="test_reward", how="first", tolera
                    such as regret, pass a target and use "closest")
         "closest"  the checkpoint whose smoothed measure is closest to target (earliest if tied);
                    can fall after learning, if a network passes target and comes back
-    A network is matched only if the chosen checkpoint's smoothed measure is within `tolerance` of
+        "final"    the last checkpoint with saved weights (the end of training), whatever its
+                   performance: target and tolerance are ignored
+    Otherwise a network is matched only if the chosen checkpoint's smoothed measure is within `tolerance` of
     target (a network that jumps past it, or never gets there, isn't) and its weights were saved.
     outcomes: keep only networks with these learning outcomes, e.g. ("learned",).
     Returns one row per network: agent, seed, update (NaN if unmatched), the raw and smoothed
@@ -222,12 +248,14 @@ def match_performance(curves, target, measure="test_reward", how="first", tolera
             i = reached[0] if len(reached) else None
         elif how == "closest":
             i = int((curve[col] - target).abs().idxmin()) if len(curve) else None
+        elif how == "final":
+            i = len(curve) - 1 if len(curve) else None
         else:
-            raise ValueError(f'how must be "first" or "closest", not {how!r}')
+            raise ValueError(f'how must be "first", "closest" or "final", not {how!r}')
         row = {"agent": agent, "seed": seed, "update": np.nan, measure: np.nan, col: np.nan}
         if i is not None:
             row.update(update=int(curve["update"][i]), **{measure: curve[measure][i], col: curve[col][i]})
-        row["matched"] = i is not None and abs(row[col] - target) <= tolerance
+        row["matched"] = i is not None and (how == "final" or abs(row[col] - target) <= tolerance)
         if not row["matched"]:
             row["update"] = np.nan
         rows.append(row)
@@ -294,9 +322,14 @@ def record_activity(agent, env, n_sessions=20, seed=RECORD_SEED, task=None):
         # up to ~0.1 within a window, against activity of ~0.7). Their recorded activity is therefore the
         # state they acted on, and the readout layers are computed from it; the replay is only checked.
         gap = np.abs(out["hidden"][0].numpy() - acted).max()
-        if gap > 0.5:
-            raise RuntimeError(f"replaying the session gave a different RNN state from acting (by up to {gap:.2g})")
-        if gap > 1e-3:
+        # Only the prediction head (pred_obs) uses the replay. Past 0.5 (one 2AFC main-job network, 10 Dec 2026:
+        # 0.53) the replay can't stand in for the acted states, so that session's pred_obs is left NaN; every other
+        # layer still comes from the acted states.
+        replay_ok = gap <= 0.5
+        if not replay_ok:
+            warnings.warn(f"replayed RNN state differs from the acted one by up to {gap:.2g}; recording the acted "
+                          "state, pred_obs left NaN for this session")
+        elif gap > 1e-3:
             warnings.warn(f"replayed RNN state differs from the acted one by up to {gap:.2g} (float rounding "
                           "amplified by the network); recording the acted state")
         hidden = torch.as_tensor(acted, dtype=torch.float32)[None]
@@ -313,7 +346,8 @@ def record_activity(agent, env, n_sessions=20, seed=RECORD_SEED, task=None):
         if "obs" in model.pred:
             masked = agent.masked_inputs(batch) if model.cfg.predict_via == "core" else None
             preds = model.predictions(out, agent.one_hot(actions, agent.n_actions), masked)
-            arrays["pred_obs"].append(F.softmax(preds["obs"][0], -1))
+            pred = F.softmax(preds["obs"][0], -1)
+            arrays["pred_obs"].append(pred if replay_ok else torch.full_like(pred, float("nan")))
         sessions.append(label_steps(steps.assign(session=i), task))
 
     activity = {k: torch.cat(v).numpy().astype(np.float32) for k, v in arrays.items() if v}

@@ -20,6 +20,22 @@ def use_style():
     plt.style.use(str(STYLE_PATH))
 
 
+def fit_labels(fig, min_size=6):
+    """Shrink any axis label that is longer than its axes (the repo style's large labels can overflow a short
+    axis and be cut off in the saved figure). Call before saving."""
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    for ax in fig.axes:
+        box = ax.get_window_extent(renderer)
+        for label, room, along in ((ax.yaxis.label, box.height, "height"), (ax.xaxis.label, box.width, "width")):
+            if not label.get_text() or not label.get_visible():
+                continue
+            size = label.get_fontsize()
+            while size > min_size and getattr(label.get_window_extent(renderer), along) > room:
+                size -= 1
+                label.set_fontsize(size)
+
+
 def smooth(x, window):
     """Centred moving average over `window` samples.
 

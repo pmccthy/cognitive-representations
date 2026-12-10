@@ -93,15 +93,26 @@ def _real(features, y, idx, seed, transform):
     return cv_predict(features[idx], y[idx], seed, transform)
 
 
+def _confusion(y, pred, classes):
+    """Rows: true class, columns: predicted, each row summing to 1 (the diagonal is the recalls)."""
+    labels = [str(c) for c in classes]
+    cm = confusion_matrix(np.asarray(y).astype(str), np.asarray(pred).astype(str), labels=labels).astype(float)
+    return cm / np.maximum(cm.sum(1, keepdims=True), 1)
+
+
 def _null(features, y, idx, seed, transform, classes):
+    """One label shuffle: the whole cross-validation rerun; returns its row-normalised confusion matrix."""
     yp = np.random.default_rng(seed).permutation(y[idx])
-    return _recalls(yp, cv_predict(features[idx], yp, seed, transform), classes)
+    return _confusion(yp, cv_predict(features[idx], yp, seed, transform), classes)
 
 
 def decode(features, labels, groups, n_perm=200, n_draws=10, transform=None, classes=None, n_jobs=-1):
     """Balanced, cross-validated decoding of labels (one per network) from features, with permutation tests.
     groups: each network's variant. classes: order of the classes in the outputs (default sorted).
     Returns a dict: accuracy (balanced, mean over draws), chance, null (mean shuffled accuracy), p, classes,
+    null_scores (each shuffle's balanced accuracy) and null_recall (each shuffle's recall per class),
+    cell_p / cell_q (each confusion-matrix cell vs its shuffled null; q: FDR over the diagonal and, separately,
+    over the other cells),
     recall and class_p / class_q (per class), confusion (rows: true class, summed over draws, rows sum to 1),
     networks (per draw) and per_class."""
     y = np.asarray(labels, dtype=object)
@@ -113,14 +124,23 @@ def decode(features, labels, groups, n_perm=200, n_draws=10, transform=None, cla
     recall = np.array([_recalls(y[idx], p, classes) for idx, p in zip(draws, preds)]).mean(0)
     cm = sum(confusion_matrix(y[idx].astype(str), p.astype(str), labels=[str(c) for c in classes])
              for idx, p in zip(draws, preds))
-    null = np.array(par(delayed(_null)(features, y, draws[k % len(draws)], 10_000 + k, transform, classes)
-                        for k in range(n_perm)))                                        # [shuffles, classes]
+    null_cm = np.array(par(delayed(_null)(features, y, draws[k % len(draws)], 10_000 + k, transform, classes)
+                           for k in range(n_perm)))                              # [shuffles, classes, classes]
+    null = np.diagonal(null_cm, axis1=1, axis2=2)                                # [shuffles, classes]: recalls
     accuracy = recall.mean()
     class_p = (1 + (null >= recall).sum(0)) / (1 + n_perm)
+    cm = cm / cm.sum(1, keepdims=True)
+    # every cell of the confusion matrix against its own null (one-sided, more often than under shuffling), with
+    # Benjamini-Hochberg FDR over the diagonal, and separately over the other cells
+    cell_p = (1 + (null_cm >= cm - 1e-12).sum(0)) / (1 + n_perm)
+    diag = np.eye(len(classes), dtype=bool)
+    cell_q = np.empty_like(cell_p)
+    cell_q[diag], cell_q[~diag] = fdr(cell_p[diag]), fdr(cell_p[~diag])
     return {"accuracy": accuracy, "chance": 1 / len(classes), "null": null.mean(),
             "p": (1 + (null.mean(1) >= accuracy).sum()) / (1 + n_perm),
             "classes": classes, "recall": recall, "class_p": class_p, "class_q": fdr(class_p),
-            "confusion": cm / cm.sum(1, keepdims=True), "networks": len(draws[0]),
+            "confusion": cm, "networks": len(draws[0]), "cell_p": cell_p, "cell_q": cell_q,
+            "null_scores": null.mean(1), "null_recall": null,
             "per_class": len(draws[0]) // len(classes)}
 
 

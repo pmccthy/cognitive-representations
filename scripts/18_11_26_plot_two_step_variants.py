@@ -44,7 +44,7 @@ import numpy as np
 import pandas as pd
 
 from cogreps.evaluation import LEGACY_NAMES, REGRESSORS, stay_regression
-from cogreps.plotting import (learned_level, learning_outcomes, plot_learning_outcomes, plot_settings,
+from cogreps.plotting import (fit_labels, learned_level, learning_outcomes, plot_learning_outcomes, plot_settings,
                               smooth, use_style)
 from cogreps.variants import CORE_VARIANTS, VARIANTS, display_name
 
@@ -90,6 +90,7 @@ def plot_learning_curves(history, summary, style, path, window=50):
     ax.axhline(CHANCE, color="lightgrey", lw=1, zorder=0)
     ax.set(xlabel="Training update", ylabel="Reward per trial", ylim=(0.4, 0.7))
     ax.legend(loc="center left", bbox_to_anchor=(1.02, 0.5))
+    fit_labels(fig)  # shrink axis labels longer than their axes
     fig.savefig(path)
     plt.close(fig)
 
@@ -116,6 +117,7 @@ def plot_learning_curves_by_seed(history, summary, style, path, window=50):
         ax.axis("off")
     fig.supxlabel("Training update")
     fig.supylabel("Reward per trial")
+    fit_labels(fig)  # shrink axis labels longer than their axes
     fig.savefig(path)
     plt.close(fig)
 
@@ -142,6 +144,7 @@ def plot_test_summary(summary, style, path):
         ax.set(ylim=ylim, xlim=(-0.5, len(agents) - 0.5))
         ax.set_ylabel(label, fontsize=16)
     axes[-1].legend(loc="center left", bbox_to_anchor=(1.02, 0.5))
+    fit_labels(fig)  # shrink axis labels longer than their axes
     fig.savefig(path)
     plt.close(fig)
 
@@ -166,6 +169,7 @@ def plot_stay_probabilities(summary, path):
         ax.axis("off")
     fig.supylabel("Stay probability")
     fig.tight_layout()
+    fit_labels(fig)  # shrink axis labels longer than their axes
     fig.savefig(path)
     plt.close(fig)
 
@@ -207,6 +211,7 @@ def plot_block_switches(trials, style, path, before=5, after=25):
     ax.axhline(0.5, color="lightgrey", lw=1, zorder=0)
     ax.set(xlabel="Trials from block switch", ylabel="P(correct choice)", ylim=(0, 1))
     ax.legend(loc="center left", bbox_to_anchor=(1.02, 0.5), fontsize=11)
+    fit_labels(fig)  # shrink axis labels longer than their axes
     fig.savefig(path)
     plt.close(fig)
 
@@ -251,6 +256,7 @@ def plot_test_curves(checkpoints, summary, style, path):
         if baseline in summary.agent.values:
             axes[-1].plot([], [], label=display_name(baseline), **style[baseline])
     axes[-1].legend(loc="center left", bbox_to_anchor=(1.02, 0.5), fontsize=11)
+    fit_labels(fig)  # shrink axis labels longer than their axes
     fig.savefig(path)
     plt.close(fig)
 
@@ -288,6 +294,7 @@ def plot_test_curves_by_seed(checkpoints, summary, style, path):
     fig.supxlabel("Training update")
     fig.supylabel("Test reward per trial")
     fig.tight_layout()
+    fit_labels(fig)  # shrink axis labels longer than their axes
     fig.savefig(path)
     plt.close(fig)
 
@@ -331,6 +338,7 @@ def plot_stay_regression(regression, style, path):
     axes[-1].legend(loc="center left", bbox_to_anchor=(1.02, 0.5))
     fig.suptitle("stay ~ correct + bias + outcome + transition + transition × outcome "
                  "(previous trial; fitted per seed to its test trials)", fontsize=14)
+    fit_labels(fig)  # shrink axis labels longer than their axes
     fig.savefig(path)
     plt.close(fig)
 
@@ -359,16 +367,20 @@ def main():
     parser.add_argument("--exclude", nargs="+", default=[],
                         help="leave out agents whose name starts with any of these")
     parser.add_argument("--figures", default="figures", help="folder (inside --results) for the figures")
+    parser.add_argument("--tests", default=None,
+                        help="folder inside --results made by scripts/retest.py --sessions: its summary.csv and "
+                             "test_trials.csv.gz replace the job's, and the figures and tables go in it")
     args = parser.parse_args()
     results = Path(args.results)
-    figures = results / args.figures
+    tests = results / args.tests if args.tests else results   # test measures and trials, and the tables written
+    figures = tests / args.figures
     figures.mkdir(exist_ok=True)
 
     def keep(table):
         return table[~table.agent.str.startswith(tuple(args.exclude))] if args.exclude else table
 
     def read(name):
-        path = results / name
+        path = (tests if name in ("summary.csv", "test_trials.csv.gz") else results) / name
         return keep(pd.read_csv(path)).rename(columns=LEGACY_NAMES) if path.exists() else None
 
     # Everything the figures are made from
@@ -379,7 +391,7 @@ def main():
     trials = read("test_trials.csv.gz")
     trials["seed"] = trials.seed.fillna(0)  # baselines have no seed
     regression = regression_table(trials, summary)
-    regression.to_csv(results / "stay_regression.csv", index=False)
+    regression.to_csv(tests / "stay_regression.csv", index=False)
     style = colours(agent_order(summary.agent.unique()))  # the same colours in every folder
     baselines = set(summary.agent[summary.seed.isna()])
 
@@ -390,11 +402,14 @@ def main():
     if trained:
         level = learned_level(results)
         outcomes = learning_outcomes(summary, level, checkpoints)
-        outcomes.to_csv(results / "learning_outcomes.csv", index=False)
+        outcomes.to_csv(tests / "learning_outcomes.csv", index=False)
         plot_learning_outcomes(outcomes, level, figures / "learning_outcomes.png", order=agent_order)
 
     # Every agent, then only the seeds that learned (baselines in both)
-    make_figures(figures / "all", summary, history, checkpoints, trials, regression, style)
+    # With --tests, the checkpoint test curves (on the job's own sessions) aren't redrawn: their reference lines
+    # would come from the new sessions. They stay in the job's figures/.
+    figure_checkpoints = None if args.tests else checkpoints
+    make_figures(figures / "all", summary, history, figure_checkpoints, trials, regression, style)
     if trained:
         learned = set(zip(outcomes.agent, outcomes.seed)) - {
             (a, s) for a, s, o in zip(outcomes.agent, outcomes.seed, outcomes.outcome) if o != "learned"}
@@ -407,7 +422,7 @@ def main():
             return table[is_learner]
 
         if learners(summary).seed.notna().any():
-            make_figures(figures / "learners", learners(summary), learners(history), learners(checkpoints),
+            make_figures(figures / "learners", learners(summary), learners(history), learners(figure_checkpoints),
                          learners(trials), learners(regression), style)
         else:
             print("No seed learned, so there are no learners/ figures")
@@ -415,7 +430,7 @@ def main():
     if checkpoints is not None:
         for name, table in [("saturation.csv", summary)] + (
                 [("saturation_learners.csv", learners(summary))] if trained else []):
-            saturation_table(table).to_csv(results / name, index=False)
+            saturation_table(table).to_csv(tests / name, index=False)
         print(f"Saturation, all seeds (gain over the last quarter of training > {STILL_IMPROVING} = "
               f"still improving):")
         print(saturation_table(summary).round(3).to_string(index=False))

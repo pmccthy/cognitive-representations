@@ -135,13 +135,16 @@ def condition_codes(c):   # ±1 codes of the variables that define condition c
         nb="03_12_26_decoding_bandit_reversal_gamma0.ipynb",
         results="results/01_12_26_bandit_reversal/gamma0",
         title="reversal bandit, gamma 0",
-        job_desc="`results/01_12_26_bandit_reversal/gamma0` (8 variants × 15 seeds, 4,000 updates of 1 episode, weights saved every 50 updates)",
+        job_desc="`results/01_12_26_bandit_reversal/gamma0`, the bandit's main job (8 variants × 30 seeds, gamma 0, lr 0.01, BG lr ratio 1, batch 1; 4,000 updates of 1 episode, weights saved every 50 updates)",
+        variants='["pfc_rl", "pfc_nextobs_rl", "pfc_nextobs_bg_obs_rl", "pfc_nextobs_bg_rl",\n            "pfc_nextobs_bg_obs_e2e_rl", "pfc_bg_obs_e2e_rl", "pfc_bg_obs_rl"]',
         target=0.70, levels="[0.62, 0.65, 0.68, 0.7, 0.72]", how="first", tol=0.02,
         how_comment="""# Networks learn this task within a few hundred updates, so the first checkpoint past a lower TARGET (e.g. 0.68)
 # often overshoots it; at 0.70, 13-15 seeds a variant are matched.""",
         target_comment="# test reward per trial to match at (chance 0.50, the constant-hazard Bayesian observer 0.717; the variants plateau at 0.70-0.72)",
-        variants_comment="""# Which variants to compare: the six whose PFC is trained (as in the two-step notebook). PFC (readout RL, no obs pred)
-# doesn't learn this task at gamma 0, so it can't be matched.""",
+        variants_comment="""# Which variants to compare: every variant that learns the task. PFC (readout RL, no obs pred) is left out: it never
+# learns the bandit (test reward 0.50-0.53, chance 0.50), so performance matching would drop it anyway. PFC-BG (no obs
+# pred) is included, unlike on the two-step: its PFC is untrained, but its BG layer learns the bandit (14 of 15 seeds
+# reach 0.70).""",
         n_cond=16,
         stage_colour='{"STIM": "tab:blue", "OUTCOME": "tab:green"}',
         filled='"RIGHT better"',
@@ -211,6 +214,23 @@ def condition_codes(c):   # ±1 codes of the variables that define condition c
     ),
 }
 
+TASKS["2afc_main"] = {**TASKS["2afc"],
+    "nb": "08_12_26_decoding_2afc_batch1_long.ipynb",
+    "results": "results/04_12_26_2afc_batch1_long",
+    "title": "2AFC, main job (batch 1, long)",
+    "job_desc": "`results/04_12_26_2afc_batch1_long`, the 2AFC's main job (no reward for wrong choices; 30 seeds, gamma 0.5, lr 0.01, BG lr ratio 1, batch 1; 64,000 updates of 1 episode = 6.4M trials, weights saved every 400 updates)",
+    "target": 0.65, "levels": "[0.6, 0.62, 0.64, 0.65, 0.66, 0.68, 0.7]", "how": "closest", "tol": 0.03,
+    "target_comment": "# test reward per trial to match at (chance 0.40, the constant-hazard Bayesian observer 0.755; learners plateau at 0.70-0.75)",
+    "how_comment": """# Checkpoints are 400 updates apart and tested on 10 sessions, and the 2AFC networks learn in jumps, so the first
+# checkpoint past TARGET usually overshoots it; the closest checkpoint within 0.03 is used instead.""",
+    "variants": '["pfc_rl", "pfc_nextobs_rl", "pfc_nextobs_bg_obs_rl", "pfc_nextobs_bg_rl",\n            "pfc_nextobs_bg_obs_e2e_rl", "pfc_bg_obs_e2e_rl"]',
+    "variants_comment": """# Which variants to compare: the six whose PFC is trained. PFC (readout RL, no obs pred) is left out: it never learns
+# the 2AFC (at chance in all 15 seeds, so the job's extra seeds leave it out), and performance matching would drop it
+# anyway. PFC-BG (no obs pred) is left out too: its BG layer only partly learns (median plateau 0.61 at 3.2M trials;
+# 3 of 15 seeds reach 0.65). The SSL-only PFC variants learn late, so matching by performance compares them at a later
+# point in training than the others: see section 2.""",
+}
+
 TASKS["2afc_batch1"] = {**TASKS["2afc"],
     "nb": "04_12_26_decoding_2afc_nowrong_batch1.ipynb",
     "results": "results/30_11_26_2afc_nowrong/batch1",
@@ -226,7 +246,8 @@ TASKS["2afc_batch1"] = {**TASKS["2afc"],
 # later point in training than the others: see section 2.""",
 }
 
-for task, t in TASKS.items():
+BUILD = ["bandit", "2afc_main"]   # the main jobs (8 Dec); the 2AFC no-wrong notebooks of 3-4 Dec are kept as run, not rebuilt
+for task, t in ((k, TASKS[k]) for k in BUILD):
     nb = copy.deepcopy(nb0)
     c = nb["cells"]
     for cell in c:
@@ -246,6 +267,9 @@ for task, t in TASKS.items():
     start = s1.index("# Which variants to compare.")
     end = s1.index("VARIANTS = [")
     set_src(c[1], s1[:start] + t["variants_comment"] + "\n" + s1[end:])
+    if "variants" in t:
+        replace(c[1], 'VARIANTS = ["pfc_rl", "pfc_nextobs_rl", "pfc_nextobs_bg_obs_rl", "pfc_nextobs_bg_rl",\n            "pfc_nextobs_bg_obs_e2e_rl", "pfc_bg_obs_e2e_rl"]',
+                f'VARIANTS = {t["variants"]}')
     s1 = src(c[1])
     line = [l for l in s1.splitlines() if l.startswith("TARGET =")][0]
     replace(c[1], line, f"TARGET = {t['target']}          {t['target_comment']}\nLEVELS = {t['levels']}   # levels tabulated in section 1")

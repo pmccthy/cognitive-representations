@@ -12,11 +12,12 @@ METHODS = r"""### **Methods in brief**
 **Steps analysed.** Every matched network runs on the same `N_SESSIONS` test sessions. Each analysis uses the first
 step of each trial stage, grouped into the conditions of section 5. A network is left out if some condition has
 fewer than `MIN_PER_HALF` steps in either half of the sessions (even or odd sessions; section 10 fits each half
-separately). With `BALANCE_TRIALS`, every condition is then subsampled, separately in each half, to the same number
-of steps in every network: the smallest count among the kept networks, drawn once at random (seed 0). Condition
-means are then equally noisy in every condition and network. The ±1 regressors of section 10 that are built from
-the condition variables become exactly balanced and uncorrelated. Regressors not used to define conditions keep
-their natural correlations, shown in section 10.
+separately). **Every step of the kept networks is used** (`BALANCE_TRIALS = False`, the default since 8 Dec), so
+conditions keep their natural frequencies: rare conditions have noisier means. Plain distances between condition
+means are inflated by that noise, so the RDMs used for comparisons (section 7's "full space, cross-validated", section
+11 and the cross-task notebook) use cross-validated distances, which it doesn't inflate. The regressors of section 10
+keep the task's own correlations, shown there. (With `BALANCE_TRIALS = True`, every condition is subsampled, in each
+half, to the smallest count among the kept networks, drawn once at random, seed 0.)
 
 **Features (one vector per network):** condition means and their PCs (section 6); condition × condition distance
 matrices ("fingerprints", plain and cross-validated; section 7); raw and Procrustes-aligned PC coordinates
@@ -69,7 +70,9 @@ term. The weights are tested and marked like the coding strengths (one-sided, > 
 
 CELL13_TAIL = r'''MIN_PER_HALF = 8        # steps a network needs in every condition in each half of the sessions (even / odd sessions,
                         # which section 10 fits separately); networks with fewer are left out
-BALANCE_TRIALS = True   # then subsample every condition, in each half, to the same number of steps in every network
+BALANCE_TRIALS = False  # True: subsample every condition, in each half, to the same number of steps in every network.
+                        # Off since 8 Dec (Patrick): every step is used, and the RDMs that matter use cross-validated
+                        # distances (section 7), which noise doesn't inflate however many steps a condition has
 half_of = s.session.to_numpy() % 2
 counts = s.groupby(["network", "condition"]).size().unstack().reindex(columns=CONDITIONS).fillna(0).astype(int)
 counts_all = counts.copy()   # every network, before leaving any out or balancing (plotted next)
@@ -102,7 +105,6 @@ CELL22 = r'''from cogreps import decoding as dec
 N_PERM_FP = 1000  # label shuffles per decoder (here and in section 8; enough for p down to 0.001)
 N_DRAWS = 1       # balanced subsets of networks per decoder (equal per variant; equal per class)
 
-resolved = json.loads((RESULTS / "resolved_variants.json").read_text())
 factor = lambda f: info.agent.map(lambda v: f(resolved[v]["model"]))
 targets = {
     "variant": info.agent.map(display_name),
@@ -122,27 +124,44 @@ def result_row(r):
     return {"networks used (per class)": f"{r['networks']} ({r['per_class']})", "balanced accuracy": r["accuracy"],
             "chance": r["chance"], "shuffled labels (mean)": r["null"], "p (permutation)": r["p"]}
 
-def plot_confusions(results, titles, name, suptitle):
+NOTE = ("Rows sum to 1. * q < 0.05, ** q < 0.01, *** q < 0.001 vs shuffled labels (FDR over the diagonal, and over the "
+        "other cells). Diagonal: recognised above chance; off the diagonal: mistaken for that variant above chance")
+
+def draw_confusion(ax, r, title, first=True):
+    cm, labels = r["confusion"], r["classes"]
+    ax.imshow(cm, cmap="Blues", vmin=0, vmax=1)
+    for i in range(len(labels)):
+        for j in range(len(labels)):
+            star = dec.stars(r["cell_q"][i, j])
+            ax.text(j, i, f"{cm[i, j]:.2f}" + (f"\n{star}" if star else ""), ha="center", va="center",
+                    fontsize=8, color="white" if cm[i, j] > 0.6 else "black")
+    keys = [v for v in VARIANTS if display_name(v) in labels]
+    if len(keys) == len(labels):   # the variants: names and the feature table under the x axis
+        variant_table(ax, keys, resolved, fontsize=8, row_labels=first)
+    else:
+        ax.set_xticks(range(len(labels)), labels, rotation=40, ha="right", fontsize=9)
+    ax.set_yticks(range(len(labels)), labels if first else [], fontsize=9)
+    ax.set_title(f"Predicted ({title})\nbalanced accuracy {r['accuracy']:.2f} (chance {r['chance']:.2f}), p = {r['p']:.3f}; "
+                 f"{r['per_class']} networks per class", fontsize=9)
+    if first:
+        ax.set_ylabel("True", fontsize=10)
+
+def plot_confusions(results, titles, name, suptitle, keys=None):
+    """All panels side by side (shown, and saved as <name>.png), and each panel on its own as <name>_<key>.png
+    (key: from `keys`, or the title), e.g. for slides (Patrick, 9 Dec)."""
     fig, axes = plt.subplots(1, len(results), figsize=(6.5 * len(results), 6.4), squeeze=False, layout="constrained")
     for k, (ax, r, title) in enumerate(zip(axes.flat, results, titles)):
-        cm, labels = r["confusion"], r["classes"]
-        ax.imshow(cm, cmap="Blues", vmin=0, vmax=1)
-        for i in range(len(labels)):
-            for j in range(len(labels)):
-                star = dec.stars(r["cell_q"][i, j])
-                ax.text(j, i, f"{cm[i, j]:.2f}" + (f"\n{star}" if star else ""), ha="center", va="center",
-                        fontsize=8, color="white" if cm[i, j] > 0.6 else "black")
-        ax.set_xticks(range(len(labels)), labels, rotation=40, ha="right", fontsize=9)
-        ax.set_yticks(range(len(labels)), labels if k == 0 else [], fontsize=9)
-        ax.set_xlabel("Predicted", fontsize=10)
-        ax.set_title(f"{title}\nbalanced accuracy {r['accuracy']:.2f} (chance {r['chance']:.2f}), p = {r['p']:.3f}; "
-                     f"{r['per_class']} networks per class", fontsize=9)
-    axes.flat[0].set_ylabel("True", fontsize=10)
-    fig.suptitle(suptitle + "\nRows sum to 1. * q < 0.05, ** q < 0.01, *** q < 0.001 vs shuffled labels (FDR over the "
-                 "diagonal, and over the other cells). Diagonal: recognised above chance; off the diagonal: mistaken for that variant above chance",
-                 fontsize=10)
+        draw_confusion(ax, r, title, first=k == 0)
+    fig.suptitle(suptitle + "\n" + NOTE, fontsize=10)
     save_fig(fig, name)
     plt.show()
+    keys = keys or ["_".join("".join(ch if ch.isalnum() else " " for ch in t.lower()).split()) for t in titles]
+    for r, title, key in zip(results, titles, keys):
+        fig, ax = plt.subplots(figsize=(7.5, 7.2), layout="constrained")
+        draw_confusion(ax, r, title)
+        fig.suptitle(suptitle, fontsize=10)
+        save_fig(fig, f"{name}_{key}")
+        plt.close(fig)
 
 def unit_size(p):   # centre the conditions and scale the configuration to unit size
     p = p - p.mean(0)
@@ -174,13 +193,19 @@ for name, y in targets.items():
         rows.append({"target": name, "fingerprint": FP_NAMES[key], "classes": y.nunique(), **result_row(r)})
 decoding = pd.DataFrame(rows).round(3)
 save_table(decoding, "8_decoding", index=False)
+# Every decoder's permutation null (balanced accuracy per shuffle, and recall per class per shuffle), for the
+# cross-task comparison
+np.savez_compressed(ANALYSIS_DIR / "8_decoding_nulls.npz", **{
+    f"{kind}|{name}|{key}": r[field] for (name, key), r in results.items()
+    for kind, field in [("accuracy", "null_scores"), ("recall", "null_recall")]},
+    **{f"classes|{name}|{key}": np.array(r["classes"], dtype=str) for (name, key), r in results.items()})
 display(decoding)
 display(decoding.pivot(index="target", columns="fingerprint", values="balanced accuracy")
         .loc[[t for t in targets if t in set(decoding.target)], list(FP_NAMES.values())])
 '''
 
 CELL27 = r'''plot_confusions([results["variant", k] for k in FPS], [FP_NAMES[k] for k in FPS], "8_confusion",
-                "Variant decoding from fingerprints (cross-validated)")
+                "Variant decoding from fingerprints (cross-validated)", keys=list(FPS))
 for key in FPS:
     r = results["variant", key]
     save_table(pd.DataFrame(r["confusion"], index=r["classes"], columns=r["classes"]).assign(
@@ -379,10 +404,10 @@ def patch(path):
                 '             f"dashed: steps per condition used after balancing"')
     put(cells[i], t)
     i = find(cells, "### **5. Conditions**", "markdown")
-    put(cells[i], src(cells[i]).rstrip() + "\n\n**Balancing.** Networks with fewer than `MIN_PER_HALF` steps in some "
-        "condition in either half of the sessions are left out. Then every condition, in each half, is subsampled to "
-        "the same number of steps in every network: the smallest count left (`BALANCE_TRIALS`; a fixed random draw). "
-        "The plot shows the counts before balancing, and the dashed line the number used.\n")
+    put(cells[i], src(cells[i]).rstrip() + "\n\n**Steps used.** Networks with fewer than `MIN_PER_HALF` steps in some "
+        "condition in either half of the sessions are left out. Every step of the others is used (`BALANCE_TRIALS = "
+        "False`; with True, every condition, in each half, would be subsampled to the smallest count left, and the "
+        "dashed line would show that number).\n")
 
     # Decoders: section 6b defines them; 8 and 9 use them
     put(cells[find(cells, "N_PERM_FP = 200   # label shuffles per decoder (here and in section 8)", "code")], CELL22)
@@ -438,9 +463,63 @@ def patch(path):
     put(cells[i], src(cells[i]).rstrip() + " The weights are marked like the coding strengths (filled: > 0 across "
         "the variant's networks; stars: the variants differ).\n")
 
+    main_settings(cells)
     cells.insert(1, md(METHODS))
     json.dump(nb, open(path, "w"), indent=1, ensure_ascii=False)
     print(path, "patched")
+
+
+def main_settings(cells):
+    """Changes for the 30-seed main jobs (8 Dec): variant_table on every variant axis, the job's resolved variants
+    loaded once, fewer workers (training jobs share the machine), and re-recording when the matched networks differ
+    from those recorded (e.g. the job has gained seeds)."""
+    i = find(cells, "WORKERS = None", "code")
+    t = replace(src(cells[i]), "from cogreps.variants import display_name\n",
+                "from cogreps.variants import display_name\nfrom cogreps.variant_axis import variant_table\n")
+    t = replace(t, "WORKERS = None         # parallel processes (None: all cores)",
+                "WORKERS = 4            # parallel processes for re-testing and recording (None: all cores; 4 leaves the\n"
+                "                       # rest to training jobs)")
+    t = replace(t, "ANALYSIS_DIR.mkdir(parents=True, exist_ok=True)\n",
+                'resolved = json.loads((RESULTS / "resolved_variants.json").read_text())   # model settings per variant\n'
+                "ANALYSIS_DIR.mkdir(parents=True, exist_ok=True)\n")
+    t = replace(t, "from cogreps.plotting import use_style\n",
+                "from cogreps.plotting import fit_labels, use_style\n")
+    t = replace(t, 'fig.savefig(ANALYSIS_DIR / f"{name}.png", dpi=200)',
+                'fit_labels(fig)   # shrink axis labels longer than their axes (Patrick, 9 Dec)\n'
+                '    fig.savefig(ANALYSIS_DIR / f"{name}.png", dpi=200, bbox_inches="tight")')
+    t = replace(t, "N_SESSIONS = 20        # test sessions to record (100 trials each)",
+                "N_SESSIONS = 60        # test sessions to record (100 trials each); 60 since 9 Dec: with 20, well-trained\n"
+                "                       # networks reached the good port by a rare transition too seldom and up to half were left out")
+    t = replace(t, "RETEST_SESSIONS = 50   # sessions to re-test each chosen checkpoint on (0: skip)",
+                "RETEST_SESSIONS = 300  # sessions to re-test each chosen checkpoint on (0: skip); 300 since 9 Dec, as the\n"
+                "                       # job's own checkpoint tests (10 sessions) are noisy and can be lucky")
+    # no full stops in file or folder names (Patrick, 9 Dec): e.g. decoding_test_reward_0_63
+    t = replace(t, 'ANALYSIS = f"decoding_{MEASURE}_{TARGET}"',
+                'NAME_TARGET = str(TARGET).replace(".", "_")   # no full stops in folder names\n'
+                'ANALYSIS = f"decoding_{MEASURE}_{NAME_TARGET}"')
+    t = replace(t, 'OUT = RESULTS / f"activity_{MEASURE}_{TARGET}"', 'OUT = RESULTS / f"activity_{MEASURE}_{NAME_TARGET}"')
+    put(cells[i], t)
+    i = find(cells, "ax.set_ylabel(\"Re-tested reward per trial\")", "code")
+    put(cells[i], replace(src(cells[i]),
+                          '    ax.set_xticks(range(len(VARIANTS)), [display_name(v) for v in VARIANTS], rotation=30, ha="right")\n',
+                          "    variant_table(ax, VARIANTS, resolved)\n"))
+    put(cells[i], replace(src(cells[i]), 'ax.set_ylabel("Re-tested reward per trial")',
+                          'ax.set_ylabel("Re-tested reward\\nper trial", fontsize=10)'))
+    i = find(cells, "if RECORD_AGAIN or not (OUT / \"networks.csv\").exists():", "code")
+    put(cells[i], replace(src(cells[i]), 'if RECORD_AGAIN or not (OUT / "networks.csv").exists():\n',
+        'want = {f"{r.agent}_seed{r.seed}_update{r.update}" for r in chosen[chosen.matched].itertuples()}\n'
+        'stale = (OUT / "networks.csv").exists() and set(pd.read_csv(OUT / "networks.csv").network) != want\n'
+        '# the number of sessions recorded (n_sessions.txt; folders recorded before 9 Dec have none and hold 20)\n'
+        'recorded_sessions = int((OUT / "n_sessions.txt").read_text()) if (OUT / "n_sessions.txt").exists() else 20\n'
+        'stale = stale or ((OUT / "networks.csv").exists() and recorded_sessions != N_SESSIONS)\n'
+        'if stale:   # other networks (e.g. the job has gained seeds) or sessions: record afresh (old files removed)\n'
+        '    import shutil\n'
+        '    print(f"{OUT.name} holds other networks or sessions than wanted now: recording again")\n'
+        '    shutil.rmtree(OUT / "activity", ignore_errors=True)\n'
+        'if RECORD_AGAIN or stale or not (OUT / "networks.csv").exists():\n'))
+    put(cells[i], replace(src(cells[i]), "    networks = act.record(RESULTS, chosen, OUT, n_sessions=N_SESSIONS, workers=WORKERS)\n",
+        "    networks = act.record(RESULTS, chosen, OUT, n_sessions=N_SESSIONS, workers=WORKERS)\n"
+        "    (OUT / \"n_sessions.txt\").write_text(str(N_SESSIONS))\n"))
 
 
 if __name__ == "__main__":

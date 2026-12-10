@@ -36,7 +36,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from cogreps.plotting import (learned_level, learning_outcomes, plot_learning_outcomes, plot_settings,
+from cogreps.plotting import (fit_labels, learned_level, learning_outcomes, plot_learning_outcomes, plot_settings,
                               smooth, use_style)
 from matplotlib.colors import ListedColormap
 from matplotlib.patches import Patch
@@ -79,6 +79,7 @@ def plot_learning_curves(history, summary, style, path, p_reward, window=50):
     ax.axhline(0.5 * p_reward, color="lightgrey", lw=1, zorder=0)  # chance
     ax.set(xlabel="Training update", ylabel="Reward per trial", ylim=(0.5 * p_reward - 0.1, 1.0))
     ax.legend(loc="center left", bbox_to_anchor=(1.02, 0.5))
+    fit_labels(fig)  # shrink axis labels longer than their axes
     fig.savefig(path)
     plt.close(fig)
 
@@ -109,6 +110,7 @@ def plot_learning_curves_by_seed(history, summary, style, path, p_reward, window
         ax.axis("off")
     fig.supxlabel("Training update")
     fig.supylabel("Reward per trial")
+    fit_labels(fig)  # shrink axis labels longer than their axes
     fig.savefig(path)
     plt.close(fig)
 
@@ -141,6 +143,7 @@ def plot_test_summary(summary, style, path):
         low = 0.4 if measure in ("test_correct", "test_correct_late", "test_inference") else 0.0
         ax.set(ylabel=labels[measure], ylim=(low, 1.02), xlim=(-0.5, len(agents) - 0.5))
     np.atleast_1d(axes)[-1].legend(loc="center left", bbox_to_anchor=(1.02, 0.5))
+    fit_labels(fig)  # shrink axis labels longer than their axes
     fig.savefig(path)
     plt.close(fig)
 
@@ -183,6 +186,7 @@ def plot_reversals(trials, style, path, p_reward, before=5, after=15):
         ax.axhline(chance, color="lightgrey", lw=1, zorder=0)
         ax.set(xlabel="Trials from reversal", ylabel=ylabel, ylim=(0, 1.02))
     axes[1].legend(loc="center left", bbox_to_anchor=(1.02, 0.5))
+    fit_labels(fig)  # shrink axis labels longer than their axes
     fig.savefig(path)
     plt.close(fig)
 
@@ -219,6 +223,7 @@ def plot_reversals_by_seed(trials, style, path, before=5, after=15):
         ax.axis("off")
     fig.supxlabel("Trials from reversal")
     fig.supylabel("P(correct choice)")
+    fit_labels(fig)  # shrink axis labels longer than their axes
     fig.savefig(path)
     plt.close(fig)
 
@@ -251,6 +256,7 @@ def plot_reversal_rasters(trials, path, n_events=30, n_seeds=3, before=5, after=
     fig.legend([Patch(color=c) for c in colours_by_outcome], labels, loc="upper center",
                ncol=3, bbox_to_anchor=(0.5, 1.0), fontsize=13)
     fig.tight_layout(rect=(0, 0, 1, 0.985))
+    fit_labels(fig)  # shrink axis labels longer than their axes
     fig.savefig(path)
     plt.close(fig)
 
@@ -267,6 +273,7 @@ def plot_reward_over_session(trials, style, path, p_reward):
     ax.plot([0, n], [0, n * 0.5 * p_reward], color="lightgrey", lw=1, zorder=0)  # chance
     ax.set(xlabel="Trial in session", ylabel="Cumulative reward")
     ax.legend(loc="center left", bbox_to_anchor=(1.02, 0.5))
+    fit_labels(fig)  # shrink axis labels longer than their axes
     fig.savefig(path)
     plt.close(fig)
 
@@ -292,6 +299,7 @@ def plot_example_sessions(trials, style, path, n_trials=150, episode=0, window=5
         ax.set_title(display_name(agent), loc="left", fontsize=12, pad=2)
     np.atleast_1d(axes)[-1].set_xlabel("Trial in session")
     fig.supylabel("P(correct), smoothed")
+    fit_labels(fig)  # shrink axis labels longer than their axes
     fig.savefig(path)
     plt.close(fig)
 
@@ -312,6 +320,7 @@ def plot_correct_by_trial(trials, style, path, window=3):
     ax.axhline(0.5, color="lightgrey", lw=1, zorder=0)
     ax.set(xlabel="Trial in session", ylabel="P(correct choice)", ylim=(0.4, 1.02))
     ax.legend(loc="center left", bbox_to_anchor=(1.02, 0.5))
+    fit_labels(fig)  # shrink axis labels longer than their axes
     fig.savefig(path)
     plt.close(fig)
 
@@ -363,6 +372,7 @@ def plot_test_curves(checkpoints, summary, style, path, p_reward):
         ax.set(xlabel="Training update", ylim=ylim)
         ax.set_ylabel(label, fontsize=18)
     axes[-1].legend(loc="center left", bbox_to_anchor=(1.02, 0.5), fontsize=11)
+    fit_labels(fig)  # shrink axis labels longer than their axes
     fig.savefig(path)
     plt.close(fig)
 
@@ -400,6 +410,7 @@ def plot_test_curves_by_seed(checkpoints, summary, style, path, p_reward):
         ax.axis("off")
     fig.supxlabel("Training update")
     fig.supylabel("Test reward per trial")
+    fit_labels(fig)  # shrink axis labels longer than their axes
     fig.savefig(path)
     plt.close(fig)
 
@@ -429,9 +440,13 @@ def main():
     parser.add_argument("--exclude", nargs="+", default=[],
                         help="leave out agents whose name starts with any of these, e.g. ff_history")
     parser.add_argument("--figures", default="figures", help="folder (inside --results) for the figures")
+    parser.add_argument("--tests", default=None,
+                        help="folder inside --results made by scripts/retest.py --sessions: its summary.csv and "
+                             "test_trials.csv.gz replace the job's, and the figures and tables go in it")
     args = parser.parse_args()
     results = Path(args.results)
-    figures = results / args.figures
+    tests = results / args.tests if args.tests else results   # test measures and trials, and the tables written
+    figures = tests / args.figures
     figures.mkdir(exist_ok=True)
 
     def keep(table):
@@ -439,7 +454,7 @@ def main():
         return table[~table.agent.str.startswith(tuple(args.exclude))] if args.exclude else table
 
     def read(*names):
-        path = first_existing(results, *names)
+        path = first_existing(tests if names[0] in ("summary.csv", "test_trials.csv.gz") else results, *names)
         return keep(pd.read_csv(path)) if path is not None else None
 
     use_style()
@@ -461,11 +476,14 @@ def main():
     level = (learned_level(results) if (results / "config.json").exists()
              else LEARNED_FRACTION * p_reward)
     outcomes = learning_outcomes(summary, level, checkpoints)
-    outcomes.to_csv(results / "learning_outcomes.csv", index=False)
+    outcomes.to_csv(tests / "learning_outcomes.csv", index=False)
     plot_learning_outcomes(outcomes, level, figures / "learning_outcomes.png", order=agent_order)
 
     # Every agent, then only the seeds that learned (baselines in both)
-    make_figures(figures / "all", summary, history, trials, checkpoints, style, p_reward)
+    # With --tests, the checkpoint test curves (on the job's own sessions) aren't redrawn: their reference lines
+    # would come from the new sessions. They stay in the job's figures/.
+    figure_checkpoints = None if args.tests else checkpoints
+    make_figures(figures / "all", summary, history, trials, figure_checkpoints, style, p_reward)
     learned = {(a, s) for a, s, o in zip(outcomes.agent, outcomes.seed, outcomes.outcome) if o == "learned"}
 
     def learners(table):
@@ -476,7 +494,7 @@ def main():
 
     if learners(summary).seed.notna().any():
         make_figures(figures / "learners", learners(summary), learners(history), learners(trials),
-                     learners(checkpoints), style, p_reward)
+                     learners(figure_checkpoints), style, p_reward)
     else:
         print("No seed learned, so there are no learners/ figures")
     print(f"Figures saved to {figures}/ (all/ for every seed, learners/ for the seeds that learned)")

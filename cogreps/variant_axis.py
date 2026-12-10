@@ -32,6 +32,28 @@ def short_name(variant):
     return display_name(variant).replace(" (", "\n(").replace(", ", ",\n")
 
 
+def narrow_name(variant):
+    """Display name with a line break at every space, for very narrow columns."""
+    return display_name(variant).replace(" ", "\n")
+
+
+def _fit_names(ax, variants, fontsize):
+    """Names and font size that fit the column width (axes width / number of variants), so neighbouring names
+    don't overlap: the usual names if they fit, else broken at every space, else a smaller font. Text width is
+    estimated at 0.6 x font size per character."""
+    fig = ax.figure
+    column = fig.get_size_inches()[0] * ax.get_position().width * 72 / max(len(variants), 1) * 0.92
+    width = lambda names, size: max(len(line) for n in names for line in n.split("\n")) * 0.6 * size
+    for namer in (short_name, narrow_name):
+        names = [namer(v) for v in variants]
+        if width(names, fontsize) <= column:
+            return names, fontsize
+    size = fontsize
+    while size > 5 and width(names, size) > column:
+        size -= 0.5
+    return names, size
+
+
 def feature_rows(variants, resolved, keep_constant=False, features=FEATURES):
     rows = []
     for label, f in features:
@@ -42,24 +64,28 @@ def feature_rows(variants, resolved, keep_constant=False, features=FEATURES):
 
 
 def variant_table(ax, variants, resolved, names=True, keep_constant=False, fontsize=9, row_height=13,
-                  name_height=None, label_offset=8):
+                  name_height=None, label_offset=8, row_labels=True):
     """Replace the x tick labels of `ax` (variants at x = 0 .. n-1) with names and a feature table below.
-    Sizes are in points, so the table looks the same whatever the size of the axes. Returns the rows drawn."""
+    Sizes are in points, so the table looks the same whatever the size of the axes. Names are wrapped further, or
+    shrunk, when the columns are too narrow for them (call after the figure's size and subplots are set). row_labels=False leaves out the
+    feature names on the left (for panels beside one that has them). Returns the rows drawn."""
     rows = feature_rows(variants, resolved, keep_constant)
     ax.set_xticks(range(len(variants)), [""] * len(variants))
     ax.tick_params(axis="x", length=3)
     y = 6
     if names:
-        lines = max(short_name(v).count("\n") + 1 for v in variants)
-        for i, v in enumerate(variants):
-            ax.annotate(short_name(v), (i, 0), xycoords=("data", "axes fraction"), xytext=(0, -y),
-                        textcoords="offset points", ha="center", va="top", fontsize=fontsize, color="#595959",
+        labels, name_size = _fit_names(ax, variants, fontsize)
+        lines = max(n.count("\n") + 1 for n in labels)
+        for i, label in enumerate(labels):
+            ax.annotate(label, (i, 0), xycoords=("data", "axes fraction"), xytext=(0, -y),
+                        textcoords="offset points", ha="center", va="top", fontsize=name_size, color="#595959",
                         linespacing=1.0)
-        y += name_height or lines * fontsize * 1.05 + 6
+        y += name_height or lines * name_size * 1.05 + 6
     for k, (label, values) in enumerate(rows):
         yy = y + k * row_height
-        ax.annotate(label, (0, 0), xycoords="axes fraction", xytext=(-label_offset, -yy),
-                    textcoords="offset points", ha="right", va="top", fontsize=fontsize, color="#262626")
+        if row_labels:
+            ax.annotate(label, (0, 0), xycoords="axes fraction", xytext=(-label_offset, -yy),
+                        textcoords="offset points", ha="right", va="top", fontsize=fontsize, color="#262626")
         for i, val in enumerate(values):
             mark, colour = (NA, NO_COLOUR) if val is None else (YES, YES_COLOUR) if val else (NO, NO_COLOUR)
             ax.annotate(mark, (i, 0), xycoords=("data", "axes fraction"), xytext=(0, -yy),

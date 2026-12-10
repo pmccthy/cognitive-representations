@@ -22,7 +22,16 @@ Rebuild all four (from the repo root):
         python nb/build/add_sections.py "$f" && python nb/build/add_stats.py "$f"
     done
 
-Run one (about 10 minutes on 2 cores; most of it is re-testing the chosen checkpoints, which
+Then the two-step notebook's variants (all 8 variants matched at 0.60, and all 8 at the end of training):
+
+    python nb/build/make_two_step_variants.py nb/01_12_26_decoding_two_step_reference.ipynb nb
+
+The main notebooks (8 Dec on) are the two-step, the bandit (`03_12_26_..._gamma0`, now on the 30-seed job) and
+`08_12_26_decoding_2afc_batch1_long`; the 3-4 Dec 2AFC no-wrong notebooks are kept as run and not rebuilt
+(`make_task_nbs.py` builds only the tasks in `BUILD`). Replace `03_12_26_decoding_2afc_nowrong_batch8.ipynb` and
+`04_12_26_decoding_2afc_nowrong_batch1.ipynb` in the loop above with `08_12_26_decoding_2afc_batch1_long.ipynb`.
+
+Run them outside Claude Code's sandbox (it blocks the semaphores process pools need). Run one (about 10 minutes on 2 cores; most of it is re-testing the chosen checkpoints, which
 `RETEST_SESSIONS = 0` skips):
 
     cd nb && PYTHONPATH=.. python build/run_nb.py 03_12_26_decoding_bandit_reversal_gamma0.ipynb
